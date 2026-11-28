@@ -30,6 +30,7 @@ pub fn explanation(layout: &ChannelLayout, topo: &Topology, lang: Lang) -> Strin
                 .replace("{cpu_node}", &c.to_string())
                 .replace("{mem_node}", &m.to_string()),
             _ if topo.nodes.len() == 1 => fill(t.mem_expl_numa_off, sp),
+            _ if !sp.nodes_compared => fill(t.mem_expl_cannot_check, sp),
             _ => fill(t.mem_expl_mismatch, sp),
         },
         ChannelLayout::OneChannel { .. } => t.mem_expl_one_channel.to_string(),
@@ -59,6 +60,17 @@ pub fn show(ui: &mut Ui, t: &Texts, lang: Lang, topo: &Topology, s: &Sample) {
             MemorySource::Demo => t.mem_source_demo,
         };
         ui.label(RichText::new(src).weak().small());
+    }
+}
+
+/// Color del texto sobre un relleno: negro sobre colores claros, blanco sobre oscuros.
+fn label_color(fill: Color32) -> Color32 {
+    let luma =
+        0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b());
+    if luma >= 128.0 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
     }
 }
 
@@ -117,7 +129,7 @@ fn channel_diagram(ui: &mut Ui, t: &Texts, topo: &Topology, sp: &ChannelSplit) {
                     egui::Align2::CENTER_CENTER,
                     format!("{} {label}", fmt_gib(part_bytes)),
                     egui::FontId::proportional(13.0),
-                    Color32::BLACK,
+                    label_color(color),
                 );
                 x += w;
             }
@@ -229,6 +241,7 @@ mod tests {
                 dual: 32 * GIB,
                 single: 16 * GIB,
                 matches_nodes,
+                nodes_compared: true,
             })
         };
         let off = explanation(&split(false), &t, Lang::Es);
@@ -237,6 +250,37 @@ mod tests {
         let mismatch = explanation(&split(false), &two_nodes, Lang::Es);
         assert!(mismatch.contains("no coinciden"), "{mismatch}");
         assert!(!mismatch.contains("nodo 1"), "{mismatch}");
+    }
+
+    #[test]
+    fn sin_totales_no_dice_que_no_coinciden() {
+        let (two_nodes, _) = demo(DemoProfile::Mixed);
+        let l = ChannelLayout::TwoChannels(ChannelSplit {
+            per_channel: vec![("A".into(), 16 * GIB), ("B".into(), 32 * GIB)],
+            dual: 32 * GIB,
+            single: 16 * GIB,
+            matches_nodes: false,
+            nodes_compared: false,
+        });
+        let e = explanation(&l, &two_nodes, Lang::Es);
+        assert!(!e.contains("no coinciden"), "{e}");
+        assert!(e.contains("no se pudo comparar"), "{e}");
+    }
+
+    #[test]
+    fn etiqueta_legible_sobre_cualquier_relleno() {
+        assert_eq!(
+            label_color(Color32::from_rgb(0x3C, 0x3C, 0x3C)),
+            Color32::WHITE
+        );
+        assert_eq!(
+            label_color(Color32::from_rgb(0x4C, 0x9A, 0xFF)),
+            Color32::BLACK
+        );
+        assert_eq!(
+            label_color(Color32::from_rgb(0xF2, 0x8C, 0x28)),
+            Color32::BLACK
+        );
     }
 
     #[test]

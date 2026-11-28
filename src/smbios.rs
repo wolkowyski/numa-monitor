@@ -55,15 +55,19 @@ fn memory_device(f: &[u8], strings: &[u8]) -> MemoryModule {
         (!filler.contains(&s.to_ascii_lowercase().as_str())).then_some(s)
     };
 
-    let (size, size_unknown) = match u16_at(f, 0x0C) {
-        None | Some(0) => (None, false),
-        Some(0xFFFF) => (None, true),
-        Some(0x7FFF) => match u32_at(f, 0x1C) {
-            Some(mb) => (Some(u64::from(mb & 0x7FFF_FFFF) * 1024 * 1024), false),
-            None => (None, true),
-        },
-        Some(v) if v & 0x8000 != 0 => (Some(u64::from(v & 0x7FFF) * 1024), false),
-        Some(v) => (Some(u64::from(v) * 1024 * 1024), false),
+    // Sin el campo Size, o con un tamaño que da 0 por otra vía, no se sabe qué hay:
+    // se trata como instalado de tamaño desconocido para no sacar conclusiones.
+    let bytes = match u16_at(f, 0x0C) {
+        Some(0) => Some(None),
+        None | Some(0xFFFF) => None,
+        Some(0x7FFF) => u32_at(f, 0x1C).map(|mb| Some(u64::from(mb & 0x7FFF_FFFF) * 1024 * 1024)),
+        Some(v) if v & 0x8000 != 0 => Some(Some(u64::from(v & 0x7FFF) * 1024)),
+        Some(v) => Some(Some(u64::from(v) * 1024 * 1024)),
+    };
+    let (size, size_unknown) = match bytes {
+        Some(None) => (None, false),          // slot vacío
+        Some(Some(0)) | None => (None, true), // instalado, tamaño desconocido
+        Some(Some(b)) => (Some(b), false),
     };
     let installed = size.is_some() || size_unknown;
     let speed = |off: usize, ext: usize| match u16_at(f, off) {
@@ -233,6 +237,26 @@ mod tests {
         assert_eq!(m[1].size, Some(512 * 1024));
         assert_eq!((m[2].size, m[2].size_unknown), (None, true));
         assert!(m[2].is_installed());
+    }
+
+    #[test]
+    fn tamano_cero_o_ausente_es_desconocido() {
+        let kb_zero = s17(0x22, &[(0x0C, &0x8000u16.to_le_bytes())], &[]);
+        let ext_zero = s17(
+            0x22,
+            &[
+                (0x0C, &0x7FFFu16.to_le_bytes()),
+                (0x1C, &0u32.to_le_bytes()),
+            ],
+            &[],
+        );
+        // Estructura sin el campo Size (más corta que 0x0E).
+        let no_size = s17(0x0C, &[], &[]);
+        let m = parse_memory_devices(&[kb_zero, ext_zero, no_size, end()].concat());
+        assert_eq!(m.len(), 3);
+        for x in &m {
+            assert_eq!((x.size, x.size_unknown), (None, true), "{x:?}");
+        }
     }
 
     #[test]

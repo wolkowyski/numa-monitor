@@ -39,6 +39,8 @@ pub struct ChannelSplit {
     pub single: u64,
     /// El reparto coincide con un nodo de solo memoria y el resto de los nodos.
     pub matches_nodes: bool,
+    /// Había una muestra con el total de cada nodo para comparar.
+    pub nodes_compared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -68,11 +70,15 @@ pub fn layout(memory: &MemoryInfo, topo: &Topology, sample: Option<&Sample>) -> 
     let per_channel: Vec<(String, u64)> = per_channel.into_iter().collect();
     match per_channel.as_slice() {
         [(_, total)] => ChannelLayout::OneChannel { total: *total },
+        // Dos canales de sockets distintos no forman doble canal.
+        [(ca, _), (cb, _)] if socket(ca) != socket(cb) => ChannelLayout::ManyChannels,
         [(_, a), (_, b)] => {
             let (small, large) = ((*a).min(*b), (*a).max(*b));
             let (dual, single) = (2 * small, large - small);
+            let compared = compare_nodes(topo, sample, dual, single);
             ChannelLayout::TwoChannels(ChannelSplit {
-                matches_nodes: single > 0 && matches_nodes(topo, sample, dual, single),
+                matches_nodes: single > 0 && compared == Some(true),
+                nodes_compared: compared.is_some(),
                 per_channel,
                 dual,
                 single,
@@ -82,24 +88,25 @@ pub fn layout(memory: &MemoryInfo, topo: &Topology, sample: Option<&Sample>) -> 
     }
 }
 
+/// `"P0 CHANNEL A"` → `"P0"`.
+fn socket(channel: &str) -> &str {
+    channel.split_whitespace().next().unwrap_or("")
+}
+
 /// ¿Hay un nodo de solo memoria del tamaño de la parte simple, y el resto suma la doble?
-fn matches_nodes(topo: &Topology, sample: Option<&Sample>, dual: u64, single: u64) -> bool {
-    let Some(sample) = sample else {
-        return false;
-    };
+/// `None` si no se puede comparar: falta la muestra o el total de algún nodo.
+fn compare_nodes(topo: &Topology, sample: Option<&Sample>, dual: u64, single: u64) -> Option<bool> {
+    let sample = sample?;
     let near = |value: u64, expected: u64| {
         (value as f64 - expected as f64).abs() <= expected as f64 * SPLIT_TOLERANCE
     };
     let total_of = |id: u32| sample.node(id).and_then(|n| n.mem.total);
-    let Some(totals) = topo
+    let totals = topo
         .nodes
         .iter()
         .map(|n| total_of(n.id).map(|t| (n, t)))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return false;
-    };
-    totals.iter().any(|&(node, total)| {
+        .collect::<Option<Vec<_>>>()?;
+    Some(totals.iter().any(|&(node, total)| {
         node.cpus.is_empty()
             && node.has_memory
             && near(total, single)
@@ -111,7 +118,7 @@ fn matches_nodes(topo: &Topology, sample: Option<&Sample>, dual: u64, single: u6
                     .sum(),
                 dual,
             )
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -242,6 +249,7 @@ mod tests {
                 dual: 32 * GIB,
                 single: 16 * GIB,
                 matches_nodes: true,
+                nodes_compared: true,
             })
         );
     }
@@ -338,6 +346,29 @@ mod tests {
         let s = sample(&[(0, None), (1, None)]);
         assert!(!two(layout(&braian(), &t, Some(&s))).matches_nodes);
         assert!(!two(layout(&braian(), &t, None)).matches_nodes);
+    }
+
+    #[test]
+    fn sin_totales_no_se_comparo() {
+        let t = topo(&[(0, 12), (1, 0)]);
+        let s = sample(&[(0, None), (1, None)]);
+        let split = two(layout(&braian(), &t, Some(&s)));
+        assert!(!split.nodes_compared);
+        assert!(!two(layout(&braian(), &t, None)).nodes_compared);
+        let s = sample(&[(0, Some(gib(31.6))), (1, Some(gib(8.0)))]);
+        assert!(two(layout(&braian(), &t, Some(&s))).nodes_compared);
+    }
+
+    #[test]
+    fn dos_sockets_no_son_doble_canal() {
+        let m = known(vec![
+            module("P0 CHANNEL A", Some(32 * GIB)),
+            module("P1 CHANNEL A", Some(32 * GIB)),
+        ]);
+        assert_eq!(
+            layout(&m, &topo(&[(0, 16)]), None),
+            ChannelLayout::ManyChannels
+        );
     }
 
     #[test]

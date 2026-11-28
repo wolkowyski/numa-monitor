@@ -361,6 +361,7 @@ mod tests {
             dual,
             single,
             matches_nodes,
+            nodes_compared: true,
         })
     }
 
