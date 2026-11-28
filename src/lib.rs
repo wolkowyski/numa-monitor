@@ -9,4 +9,5 @@ pub mod model;
 pub mod provider;
 pub mod report;
 pub mod sampler;
+pub mod ui;
 pub mod verdict;

@@ -15,7 +15,16 @@ anyhow = "1.0.105"
 chrono = { version = "0.4.45", features = ["serde"] }
 csv = "1.4.0"
 dirs = "6"
-eframe = { version = "0.37.0", features = ["persistence"] }
+eframe = { version = "0.37.0", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "persistence",
+    "wayland",
+    "x11",
+] }
 egui_plot = "0.38.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -30,6 +39,7 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Performance",
     "Win32_System_Registry",
     "Win32_System_Console",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

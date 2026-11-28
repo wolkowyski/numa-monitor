@@ -26,9 +26,10 @@ pub struct CsvLogger {
     writer: csv::Writer<File>,
 }
 
-/// Carpeta por defecto: Documentos/NumaMonitor (o la carpeta actual si no hay Documentos).
+/// Carpeta por defecto: Documentos/NumaMonitor (o la carpeta personal si no hay Documentos).
 pub fn default_dir() -> PathBuf {
     dirs::document_dir()
+        .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."))
         .join("NumaMonitor")
 }
@@ -87,6 +88,14 @@ mod tests {
     use crate::provider::linux::LinuxProvider;
     use crate::provider::NumaProvider;
     use chrono::TimeZone;
+
+    #[test]
+    fn carpeta_por_defecto_es_absoluta() {
+        // Sin carpeta Documentos (servidores, contenedores) cae en la carpeta personal, no en ".".
+        let d = default_dir();
+        assert!(d.is_absolute(), "{}", d.display());
+        assert!(d.ends_with("NumaMonitor"));
+    }
 
     #[test]
     fn escribe_encabezado_y_una_fila_por_nodo() {

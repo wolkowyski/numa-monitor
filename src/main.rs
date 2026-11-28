@@ -10,11 +10,14 @@ fn main() {
         attach_console();
     }
     let code = match cmd {
-        Ok(Command::Gui { demo }) => {
-            let _ = demo;
-            eprintln!("La interfaz gráfica todavía no está lista; probá --report");
-            0
-        }
+        Ok(Command::Gui { demo }) => match numa_monitor::ui::run_gui(demo) {
+            Ok(()) => 0,
+            Err(e) => {
+                let t = texts(detect_lang());
+                show_fatal(t.start_error, &format!("{e:#}"));
+                1
+            }
+        },
         Ok(Command::Report { json, demo }) => run_report(json, demo),
         Ok(Command::Version) => {
             println!("numa-monitor {}", env!("CARGO_PKG_VERSION"));
@@ -44,3 +47,24 @@ fn attach_console() {
 
 #[cfg(not(windows))]
 fn attach_console() {}
+
+/// Si la ventana no puede abrirse (por ejemplo, sin OpenGL), en Windows no hay
+/// consola donde ver el error: se muestra un cuadro de diálogo.
+#[cfg(windows)]
+fn show_fatal(title: &str, msg: &str) {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(msg),
+            &HSTRING::from(title),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_fatal(title: &str, msg: &str) {
+    eprintln!("{title}: {msg}");
+}
