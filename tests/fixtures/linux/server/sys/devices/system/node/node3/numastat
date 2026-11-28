@@ -1,0 +1,6 @@
+numa_hit 4000
+numa_miss 30
+numa_foreign 0
+interleave_hit 5
+local_node 3960
+other_node 60

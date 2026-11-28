@@ -1,0 +1,10 @@
+Node 3 MemTotal:       67108864 kB
+Node 3 MemFree:        33554432 kB
+Node 3 MemUsed:        33554432 kB
+Node 3 Active(file):   8388608 kB
+Node 3 Inactive(file): 4194304 kB
+Node 3 Dirty:          100 kB
+Node 3 Writeback:      0 kB
+Node 3 FilePages:      12582912 kB
+Node 3 SReclaimable:   1024 kB
+Node 3 HugePages_Total:     0
