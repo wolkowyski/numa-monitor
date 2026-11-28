@@ -1,0 +1,39 @@
+//! Test de humo del proveedor real de Windows (corre en el runner de CI y en cualquier PC con Windows).
+#![cfg(windows)]
+
+use numa_monitor::provider::win::WindowsProvider;
+use numa_monitor::provider::NumaProvider;
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+#[test]
+fn windows_real_smoke() {
+    let mut p = WindowsProvider::new().expect("WindowsProvider::new");
+    let t = p.topology().unwrap();
+    println!("{t:#?}");
+    assert!(!t.nodes.is_empty());
+    let cpus: usize = t.nodes.iter().map(|n| n.cpus.len()).sum();
+    assert_eq!(cpus as u32, t.logical_cpus);
+    assert!(cpus > 0);
+
+    p.sample().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let s = p.sample().unwrap();
+    println!("{s:#?}");
+    assert!(
+        s.cpus.iter().any(|c| c.usage_pct.is_some()),
+        "sin uso de CPU"
+    );
+
+    let mut ms = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    unsafe { GlobalMemoryStatusEx(&mut ms) }.unwrap();
+    let total: u64 = s.nodes.iter().filter_map(|n| n.mem.total).sum();
+    let phys = ms.ullTotalPhys as f64;
+    assert!(
+        (total as f64 - phys).abs() / phys < 0.10,
+        "suma por nodo {total} vs RAM total {}",
+        ms.ullTotalPhys
+    );
+}

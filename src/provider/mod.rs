@@ -2,6 +2,7 @@
 
 pub mod demo;
 pub mod linux;
+pub mod win;
 
 use crate::model::{Sample, Topology};
 
@@ -22,7 +23,11 @@ pub fn create_provider(demo: Option<demo::DemoProfile>) -> anyhow::Result<Box<dy
     {
         Ok(Box::new(linux::LinuxProvider::new()))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        Ok(Box::new(win::WindowsProvider::new()?))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         anyhow::bail!("este sistema operativo todavía no está soportado")
     }
