@@ -1,5 +1,6 @@
 //! Monitor NUMA: nodos NUMA, RAM y CPU por nodo, para Windows y Linux.
 
+pub mod channels;
 pub mod cli;
 pub mod cpu;
 pub mod csv_log;
