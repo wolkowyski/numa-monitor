@@ -2,6 +2,7 @@
 
 pub mod cards;
 pub mod history;
+pub mod memory;
 pub mod numastat;
 pub mod settings;
 pub mod theme;
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, RichText, ViewportCommand, WindowLevel};
 
 use crate::cli::Renderer;
+use crate::diagnose::{describe_live, live, LiveState};
 use crate::i18n::{detect_lang, texts, Lang, Texts};
 use crate::provider::create_provider;
 use crate::provider::demo::DemoProfile;
@@ -28,6 +30,7 @@ enum Tab {
     Summary,
     History,
     Topology,
+    Memory,
     NumaStat,
 }
 
@@ -75,6 +78,8 @@ struct App {
     show_detail: bool,
     copied_at: Option<Instant>,
     applied_on_top: Option<bool>,
+    /// Estado de la línea "Ahora mismo" (histéresis entre muestras).
+    live_state: LiveState,
 }
 
 impl App {
@@ -110,6 +115,7 @@ impl App {
             show_detail: false,
             copied_at: None,
             applied_on_top: None,
+            live_state: LiveState::default(),
         }
     }
 
@@ -166,6 +172,12 @@ impl eframe::App for App {
             )
         };
         let findings = describe(&evaluate(&topology), self.lang());
+        let channels = crate::channels::layout(&topology.memory, &topology, latest.as_ref());
+        let live_line = latest.as_ref().and_then(|s| {
+            let (line, state) = live(&topology, s, &channels, self.live_state);
+            self.live_state = state;
+            line
+        });
 
         egui::Panel::top("verdict").show(ui, |ui| {
             ui.add_space(6.0);
@@ -209,8 +221,34 @@ impl eframe::App for App {
                                 );
                             }
                         });
+                        let now = live_line
+                            .as_ref()
+                            .filter(|_| i == 0)
+                            .map(|l| (l.level, describe_live(l, self.lang())));
+                        if let Some((now_level, (now_title, _))) = &now {
+                            let now_color = theme::level_colors(*now_level, self.settings.dark).1;
+                            ui.horizontal(|ui| {
+                                ui.add_space(3.0);
+                                let (dot, _) = ui.allocate_exact_size(
+                                    egui::vec2(8.0, 8.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().circle_filled(dot.center(), 4.0, now_color);
+                                let text = RichText::new(now_title);
+                                ui.label(if *now_level == Level::Warn {
+                                    text.color(now_color)
+                                } else {
+                                    text
+                                });
+                            });
+                        }
                         if self.show_detail || *level == Level::Warn {
                             ui.label(detail);
+                        }
+                        if let Some((_, (_, Some(now_detail)))) = &now {
+                            if self.show_detail {
+                                ui.label(now_detail);
+                            }
                         }
                     });
                 ui.add_space(4.0);
@@ -236,6 +274,7 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.tab, Tab::Summary, t.tab_summary);
                 ui.selectable_value(&mut self.tab, Tab::History, t.tab_history);
                 ui.selectable_value(&mut self.tab, Tab::Topology, t.tab_topology);
+                ui.selectable_value(&mut self.tab, Tab::Memory, t.tab_memory);
                 let has_numastat = latest
                     .as_ref()
                     .is_some_and(|s| s.nodes.iter().any(|n| n.numastat.is_some()));
@@ -270,6 +309,7 @@ impl eframe::App for App {
             ui.add_space(4.0);
         });
 
+        let lang = self.lang();
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
@@ -296,6 +336,7 @@ impl eframe::App for App {
                         }
                     }
                     (Some(s), Tab::Topology) => topology::show(ui, t, &topology, s),
+                    (Some(s), Tab::Memory) => memory::show(ui, t, lang, &topology, s),
                     (Some(s), Tab::NumaStat) => numastat::show(ui, t, &topology, s),
                 });
         });

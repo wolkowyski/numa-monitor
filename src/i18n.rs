@@ -162,6 +162,20 @@ texts! {
     mem_col_speed,
     mem_col_maker,
     mem_col_model,
+    tab_memory,
+    mem_expl_split,
+    mem_expl_numa_off,
+    mem_expl_mismatch,
+    mem_expl_even,
+    mem_expl_one_channel,
+    mem_expl_many,
+    mem_expl_unrecognized,
+    legend_dual,
+    legend_single,
+    mem_source_smbios,
+    mem_source_udev,
+    mem_source_demo,
+    mem_speed_max,
 }
 
 pub const ES: Texts = Texts {
@@ -293,6 +307,20 @@ Opciones:
     mem_col_speed: "Velocidad",
     mem_col_maker: "Fabricante",
     mem_col_model: "Modelo",
+    tab_memory: "Memoria",
+    mem_expl_split: "De tus {total}, {dual} corren en doble canal y forman el nodo {cpu_node}, junto con los núcleos. Los {single} que sobran del canal más grande corren en un solo canal y forman el nodo {mem_node}, de solo memoria. El sistema usa primero el nodo {cpu_node}, que es el más rápido.",
+    mem_expl_numa_off: "{dual} corren en doble canal y {single} en un solo canal. Con NUMA desactivado el sistema ve todo como un solo bloque y no sabe cuál parte es la rápida.",
+    mem_expl_mismatch: "Por los módulos, {dual} deberían correr en doble canal y {single} en un solo canal, pero los nodos que ve el sistema no coinciden con ese reparto, así que no se afirma cuál nodo es cuál.",
+    mem_expl_even: "Los dos canales tienen la misma capacidad, así que toda la RAM ({total}) corre en doble canal.",
+    mem_expl_one_channel: "Todos los módulos están en el mismo canal: la RAM corre en un solo canal.",
+    mem_expl_many: "Hay módulos en más de dos canales. El reparto entre doble canal y un solo canal solo se calcula con dos.",
+    mem_expl_unrecognized: "Esta placa nombra los canales de una forma que la app todavía no interpreta con seguridad, así que muestra los módulos tal cual, sin sacar conclusiones.",
+    legend_dual: "doble canal",
+    legend_single: "un solo canal",
+    mem_source_smbios: "Fuente: tabla SMBIOS del firmware",
+    mem_source_udev: "Fuente: base de datos de udev",
+    mem_source_demo: "Fuente: datos simulados (demo)",
+    mem_speed_max: "máx. {v}",
 };
 
 pub const EN: Texts = Texts {
@@ -424,6 +452,20 @@ Options:
     mem_col_speed: "Speed",
     mem_col_maker: "Manufacturer",
     mem_col_model: "Model",
+    tab_memory: "Memory",
+    mem_expl_split: "Of your {total}, {dual} run in dual channel and form node {cpu_node}, together with the cores. The {single} left over from the larger channel run in single channel and form node {mem_node}, which is memory-only. The system uses node {cpu_node} first, since it is the fastest.",
+    mem_expl_numa_off: "{dual} run in dual channel and {single} in single channel. With NUMA disabled the system sees it all as one block and does not know which part is the fast one.",
+    mem_expl_mismatch: "From the modules, {dual} should run in dual channel and {single} in single channel, but the nodes the system sees do not match that split, so no node is labeled.",
+    mem_expl_even: "Both channels have the same capacity, so all the RAM ({total}) runs in dual channel.",
+    mem_expl_one_channel: "All modules are on the same channel: the RAM runs in single channel.",
+    mem_expl_many: "There are modules on more than two channels. The split between dual and single channel is only computed with two.",
+    mem_expl_unrecognized: "This board names its channels in a way the app does not interpret safely yet, so it shows the modules as they are, without drawing conclusions.",
+    legend_dual: "dual channel",
+    legend_single: "single channel",
+    mem_source_smbios: "Source: firmware SMBIOS table",
+    mem_source_udev: "Source: udev database",
+    mem_source_demo: "Source: simulated data (demo)",
+    mem_speed_max: "max {v}",
 };
 
 pub fn texts(lang: Lang) -> &'static Texts {

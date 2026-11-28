@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::channels::ChannelLayout;
 use crate::i18n::{texts, Lang};
 use crate::model::{Sample, Topology};
+use crate::report::fmt_gib;
 use crate::verdict::Level;
 
 /// El nodo con CPUs entra en "casi lleno" a este % de uso…
@@ -199,17 +200,6 @@ pub fn live(
     )
 }
 
-/// GB con un decimal (coma en español), sin ",0" en los valores redondos.
-fn fmt_gb(bytes: u64, lang: Lang) -> String {
-    let v = format!("{:.1}", bytes as f64 / (1024.0 * 1024.0 * 1024.0));
-    let v = v.strip_suffix(".0").unwrap_or(&v).to_string();
-    let v = match lang {
-        Lang::Es => v.replace('.', ","),
-        Lang::En => v,
-    };
-    format!("{v} GB")
-}
-
 /// Titular y detalle opcional, en el idioma pedido.
 pub fn describe_live(line: &LiveLine, lang: Lang) -> (String, Option<String>) {
     let t = texts(lang);
@@ -224,7 +214,7 @@ pub fn describe_live(line: &LiveLine, lang: Lang) -> (String, Option<String>) {
             .replace("{cpu_node}", &cpu_node.to_string())
             .replace("{pct}", &pct(p))
             .replace("{mem_node}", &mem_node.to_string())
-            .replace("{used}", &fmt_gb(used, lang))
+            .replace("{used}", &fmt_gib(used))
             .replace("{mem_desc}", mem_desc)
     };
     match &line.kind {
@@ -282,10 +272,10 @@ pub fn describe_live(line: &LiveLine, lang: Lang) -> (String, Option<String>) {
             single,
         } => (
             t.live_mixed_numa_off
-                .replace("{small}", &fmt_gb(*small, lang))
-                .replace("{large}", &fmt_gb(*large, lang))
-                .replace("{dual}", &fmt_gb(*dual, lang))
-                .replace("{single}", &fmt_gb(*single, lang)),
+                .replace("{small}", &fmt_gib(*small))
+                .replace("{large}", &fmt_gib(*large))
+                .replace("{dual}", &fmt_gib(*dual))
+                .replace("{single}", &fmt_gib(*single)),
             Some(t.live_mixed_numa_off_detail.to_string()),
         ),
         LiveKind::EvenChannels => (t.live_even.to_string(), None),
@@ -399,9 +389,9 @@ mod tests {
         assert_eq!(line.level, Level::Ok);
         let (title, _) = describe_live(&line, Lang::Es);
         assert!(title.contains("49 %"), "{title}");
-        assert!(title.contains("0,4 GB"), "{title}");
+        assert!(title.contains("0.4 GiB"), "{title}");
         let (title_en, _) = describe_live(&line, Lang::En);
-        assert!(title_en.contains("0.4 GB"), "{title_en}");
+        assert!(title_en.contains("0.4 GiB"), "{title_en}");
     }
 
     #[test]
@@ -410,7 +400,7 @@ mod tests {
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(matches!(line.kind, LiveKind::MemOnlyInUse { .. }));
         assert_eq!(line.level, Level::Info);
-        assert!(describe_live(&line, Lang::Es).0.contains("3,2 GB"));
+        assert!(describe_live(&line, Lang::Es).0.contains("3.2 GiB"));
     }
 
     #[test]
@@ -429,7 +419,7 @@ mod tests {
         assert_eq!(line.level, Level::Warn);
         let (title, detail) = describe_live(&line, Lang::Es);
         assert!(
-            title.contains("93 %") && title.contains("3,2 GB"),
+            title.contains("93 %") && title.contains("3.2 GiB"),
             "{title}"
         );
         assert!(detail.is_some());
@@ -501,7 +491,7 @@ mod tests {
         );
         assert_eq!(line.level, Level::Info);
         let (title, detail) = describe_live(&line, Lang::Es);
-        assert!(title.contains("16 GB + 32 GB"), "{title}");
+        assert!(title.contains("16.0 GiB + 32.0 GiB"), "{title}");
         let detail = detail.unwrap();
         assert!(detail.contains("AM5"), "{detail}");
         assert!(
