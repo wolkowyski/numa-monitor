@@ -168,9 +168,9 @@ mod imp {
     };
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     use windows::Win32::System::SystemInformation::{
-        GetLogicalProcessorInformationEx, RelationNumaNode, RelationNumaNodeEx, GROUP_AFFINITY,
-        LOGICAL_PROCESSOR_RELATIONSHIP, NUMA_NODE_RELATIONSHIP,
-        SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+        GetLogicalProcessorInformationEx, GetSystemFirmwareTable, RelationNumaNode,
+        RelationNumaNodeEx, GROUP_AFFINITY, LOGICAL_PROCESSOR_RELATIONSHIP, NUMA_NODE_RELATIONSHIP,
+        RSMB, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
     };
     use windows::Win32::System::Threading::{
         GetActiveProcessorCount, GetActiveProcessorGroupCount, GetNumaAvailableMemoryNodeEx,
@@ -179,8 +179,12 @@ mod imp {
 
     use super::{mem_from_counters, merge_topology, os_label, COUNTERS};
     use crate::cpu::{usage_pct, CpuTimes};
-    use crate::model::{CpuSample, NodeMem, NodeSample, Sample, Topology};
+    use crate::model::{
+        CpuSample, MemoryInfo, MemorySource, MemoryUnavailable, NodeMem, NodeSample, Sample,
+        Topology,
+    };
     use crate::provider::NumaProvider;
+    use crate::smbios::{parse_memory_devices, strip_windows_header};
 
     /// `SystemProcessorPerformanceInformation` de ntdll (clase 8).
     const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: u32 = 8;
@@ -439,6 +443,31 @@ mod imp {
         out
     }
 
+    /// Módulos de RAM desde la tabla SMBIOS. No necesita permisos de administrador.
+    fn memory_info() -> MemoryInfo {
+        let error = |msg: &str| MemoryInfo::Unavailable {
+            reason: MemoryUnavailable::Error(msg.to_string()),
+        };
+        // Primera llamada: tamaño; segunda: los datos.
+        let size = unsafe { GetSystemFirmwareTable(RSMB, 0, None) };
+        if size == 0 {
+            return error("GetSystemFirmwareTable no devolvió la tabla SMBIOS");
+        }
+        let mut raw = vec![0u8; size as usize];
+        let written = unsafe { GetSystemFirmwareTable(RSMB, 0, Some(&mut raw)) };
+        let Some(table) = raw.get(..written as usize).and_then(strip_windows_header) else {
+            return error("tabla SMBIOS incompleta");
+        };
+        let modules = parse_memory_devices(table);
+        if modules.is_empty() {
+            return error("la tabla SMBIOS no informa módulos de memoria");
+        }
+        MemoryInfo::Known {
+            modules,
+            source: MemorySource::Smbios,
+        }
+    }
+
     pub struct WindowsProvider {
         pdh: Option<Pdh>,
         prev_cpu: BTreeMap<u32, CpuTimes>,
@@ -471,9 +500,7 @@ mod imp {
                 logical_cpus,
                 nodes,
                 distances: None,
-                memory: crate::model::MemoryInfo::Unavailable {
-                    reason: crate::model::MemoryUnavailable::NotSupported,
-                },
+                memory: memory_info(),
             })
         }
 
