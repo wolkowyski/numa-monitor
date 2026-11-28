@@ -37,6 +37,16 @@ Falta probar: Windows 10 (build 19045 o anterior) y equipos con varios nodos con
 - [ ] Cerrar y volver a abrir: se mantienen el idioma, el tema, el intervalo y la carpeta.
 - [ ] Consumo de la propia app en el Administrador de tareas: anotar MB de memoria y % de CPU con intervalo de 1 s.
 
+### Memoria y "Ahora mismo" (1.1)
+
+- [ ] La pestaña **Memoria** muestra los mismos módulos que
+      `Get-CimInstance Win32_PhysicalMemory | Select BankLabel, DeviceLocator, Capacity, ConfiguredClockSpeed, PartNumber`,
+      incluidos los slots vacíos.
+- [ ] Con RAM mezclada y NUMA en Enabled: el diagrama muestra la parte en doble canal y la de un solo canal,
+      y la explicación nombra el nodo de cada una.
+- [ ] La línea "Ahora" del cartel cambia al abrir programas pesados (por ejemplo, un juego) y no parpadea.
+- [ ] **Copiar reporte** y `--report` incluyen los módulos y la línea "Ahora".
+
 ### Windows 10
 
 - [ ] En Windows 10 (build 19045 o anterior) la app abre y muestra los nodos. Usa otra forma de leer la
@@ -46,6 +56,8 @@ Falta probar: Windows 10 (build 19045 o anterior) y equipos con varios nodos con
 
 - [ ] El veredicto dice *"El sistema ve un solo nodo"* y explica qué buscar en la BIOS.
 - [ ] Un solo nodo con todos los hilos y toda la RAM.
+- [ ] Con RAM mezclada, la línea "Ahora" dice *"Tenés RAM mezclada… y NUMA desactivado"* y la pestaña
+      **Memoria** explica que el sistema no sabe cuál parte es la rápida.
 
 ## Linux (CachyOS, Ubuntu, etc.)
 
@@ -58,6 +70,8 @@ Falta probar: Windows 10 (build 19045 o anterior) y equipos con varios nodos con
 - [ ] La pestaña **Estadísticas NUMA** aparece y los valores cambian con el tiempo.
 - [ ] La pestaña **Topología** muestra la matriz de distancias igual a la de `numactl -H`.
 - [ ] `./numa-monitor --report` y `./numa-monitor --report --json` funcionan sin ventana.
+- [ ] Sin sudo, la pestaña **Memoria** explica que hacen falta permisos y no falla.
+- [ ] `sudo ./numa-monitor --report` muestra los módulos y el reparto de canales.
 
 ## Modo demo (cualquier sistema)
 

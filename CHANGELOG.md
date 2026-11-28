@@ -3,6 +3,20 @@
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [versionado semántico](https://semver.org/lang/es/).
 
+## [1.1.0] - 2026-11-28
+
+### Agregado
+
+- Módulos de RAM: la app lee la tabla SMBIOS del firmware (en Windows sin administrador; en Linux, la tabla
+  DMI) y muestra cada slot con su canal, tamaño, tipo, velocidad, fabricante y modelo.
+- Reparto de canales: con RAM mezclada, cuánta memoria corre en doble canal y cuánta en un solo canal, y qué
+  nodo es cada parte. Solo se afirma cuando coincide con los nodos que ve el sistema.
+- Línea "Ahora mismo" dentro del cartel del veredicto: explica en vivo si todo entra en la RAM rápida o si los
+  programas ya usan el nodo de solo memoria, y con NUMA desactivado recomienda qué buscar en la BIOS.
+- Pestaña **Memoria** con la explicación del reparto, un diagrama por canal y la tabla de módulos.
+- Los módulos, el reparto y la línea "Ahora mismo" también salen en `--report`, en el reporte copiado y en
+  `--report --json`.
+
 ## [1.0.0] - 2026-11-28
 
 Primera versión estable. El código es el mismo de la 0.9.0, ahora probado en hardware real.
