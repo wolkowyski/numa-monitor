@@ -12,8 +12,10 @@ Marcá cada punto y anotá cualquier diferencia.
 | 0.9.0 | Windows 11 25H2 (build 26200), Ryzen 5 7600, RAM 32 + 16 GB, NUMA en Enabled | Veredicto "nodo 1 de solo memoria", ventana y `--report` correctos. La app usa unos 130 MB de RAM (la mayor parte es el driver de OpenGL). |
 | 0.9.0 | El mismo equipo con NUMA en Disabled | Veredicto "un solo nodo", correcto. |
 | 0.9.0 | CachyOS, el mismo equipo | Funciona. |
+| 1.1.0 | Windows 11 25H2, el mismo equipo | Línea "Ahora" y pestaña Memoria correctas: 4 slots (2 vacíos), reparto de 32 GB en doble canal y 16 GB en un solo canal. |
 
-Falta probar: Windows 10 (build 19045 o anterior) y equipos con varios nodos con CPU (servidores, Threadripper/EPYC).
+Falta probar: Windows 10 (build 19045 o anterior), equipos con varios nodos con CPU (servidores, Threadripper/EPYC),
+la pestaña Memoria en Linux y placas Intel (su formato de canal todavía no se interpreta).
 
 ## Windows
 
