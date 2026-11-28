@@ -2,7 +2,10 @@
 //! sacar capturas y testear. Los valores se mueven suave (random walk) y son
 //! reproducibles con la misma semilla.
 
-use crate::model::{CpuSample, Node, NodeMem, NodeSample, NumaStat, Sample, Topology};
+use crate::model::{
+    CpuSample, MemoryInfo, MemoryModule, MemorySource, Node, NodeMem, NodeSample, NumaStat, Sample,
+    Topology,
+};
 use crate::provider::NumaProvider;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +86,46 @@ struct NodeSpec {
     mem: Walk,
 }
 
+/// Un módulo DDR5 de demo; `gib == 0` es un slot vacío.
+fn demo_module(bank: &str, slot: &str, gib: u64) -> MemoryModule {
+    let installed = gib > 0;
+    MemoryModule {
+        device_locator: slot.into(),
+        bank_locator: bank.into(),
+        size: installed.then_some(gib * GIB),
+        size_unknown: false,
+        mem_type: installed.then(|| "DDR5".into()),
+        speed_mts: installed.then_some(6000),
+        configured_mts: installed.then_some(6000),
+        manufacturer: installed.then(|| "Demo".into()),
+        part_number: installed.then(|| format!("DEMO-{gib}")),
+    }
+}
+
+/// Módulos coherentes con los nodos de cada perfil.
+fn demo_memory(profile: DemoProfile) -> MemoryInfo {
+    let modules = match profile {
+        DemoProfile::Mixed => vec![
+            demo_module("P0 CHANNEL A", "DIMM 0", 0),
+            demo_module("P0 CHANNEL A", "DIMM 1", 16),
+            demo_module("P0 CHANNEL B", "DIMM 0", 0),
+            demo_module("P0 CHANNEL B", "DIMM 1", 32),
+        ],
+        DemoProfile::Single => vec![
+            demo_module("P0 CHANNEL A", "DIMM 1", 16),
+            demo_module("P0 CHANNEL B", "DIMM 1", 16),
+        ],
+        DemoProfile::Server => "ABCDEFGH"
+            .chars()
+            .map(|c| demo_module(&format!("P0 CHANNEL {c}"), "DIMM 0", 32))
+            .collect(),
+    };
+    MemoryInfo::Known {
+        modules,
+        source: MemorySource::Demo,
+    }
+}
+
 pub struct DemoProvider {
     profile: DemoProfile,
     rng: Rng,
@@ -98,7 +141,7 @@ impl DemoProvider {
             DemoProfile::Mixed => {
                 vec![((0..12).collect(), 32, 55.0, 75.0), (vec![], 16, 2.0, 10.0)]
             }
-            DemoProfile::Single => vec![((0..12).collect(), 48, 35.0, 60.0)],
+            DemoProfile::Single => vec![((0..12).collect(), 32, 35.0, 60.0)],
             DemoProfile::Server => (0..4u32)
                 .map(|i| {
                     (
@@ -172,9 +215,7 @@ impl NumaProvider for DemoProvider {
             logical_cpus: self.cpu.len() as u32,
             nodes,
             distances,
-            memory: crate::model::MemoryInfo::Unavailable {
-                reason: crate::model::MemoryUnavailable::NotSupported,
-            },
+            memory: demo_memory(self.profile),
         })
     }
 
@@ -236,8 +277,42 @@ impl NumaProvider for DemoProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{MemoryInfo, MemorySource};
 
     const GIB: u64 = 1024 * 1024 * 1024;
+
+    #[test]
+    fn demo_trae_modulos() {
+        let installed = |profile| {
+            let t = DemoProvider::new(profile, 1).topology().unwrap();
+            let sizes: Vec<u64> = t.memory.installed().iter().filter_map(|m| m.size).collect();
+            assert!(matches!(
+                t.memory,
+                MemoryInfo::Known {
+                    source: MemorySource::Demo,
+                    ..
+                }
+            ));
+            sizes
+        };
+        let mixed = installed(DemoProfile::Mixed);
+        assert_eq!(mixed.len(), 2);
+        assert_eq!(mixed.iter().sum::<u64>(), 48 * GIB);
+        assert_eq!(installed(DemoProfile::Single), vec![16 * GIB, 16 * GIB]);
+        assert_eq!(installed(DemoProfile::Server).len(), 8);
+        // Los módulos tienen que coincidir con la RAM de los nodos.
+        for profile in [DemoProfile::Mixed, DemoProfile::Single, DemoProfile::Server] {
+            let mut p = DemoProvider::new(profile, 1);
+            let total: u64 = p
+                .sample()
+                .unwrap()
+                .nodes
+                .iter()
+                .filter_map(|n| n.mem.total)
+                .sum();
+            assert_eq!(installed(profile).iter().sum::<u64>(), total);
+        }
+    }
 
     fn sin_hora(s: Sample) -> (Vec<NodeSample>, Vec<CpuSample>) {
         (s.nodes, s.cpus)
