@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::i18n::{texts, Lang};
 use crate::model::Topology;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Level {
     Ok,
     Info,
@@ -148,6 +148,9 @@ mod tests {
             logical_cpus: next,
             nodes,
             distances: None,
+            memory: crate::model::MemoryInfo::Unavailable {
+                reason: crate::model::MemoryUnavailable::NotSupported,
+            },
         }
     }
 

@@ -471,6 +471,9 @@ mod imp {
                 logical_cpus,
                 nodes,
                 distances: None,
+                memory: crate::model::MemoryInfo::Unavailable {
+                    reason: crate::model::MemoryUnavailable::NotSupported,
+                },
             })
         }
 

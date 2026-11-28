@@ -172,6 +172,9 @@ impl NumaProvider for DemoProvider {
             logical_cpus: self.cpu.len() as u32,
             nodes,
             distances,
+            memory: crate::model::MemoryInfo::Unavailable {
+                reason: crate::model::MemoryUnavailable::NotSupported,
+            },
         })
     }
 

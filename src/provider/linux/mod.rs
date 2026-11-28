@@ -228,6 +228,9 @@ impl NumaProvider for LinuxProvider {
             logical_cpus,
             nodes,
             distances,
+            memory: crate::model::MemoryInfo::Unavailable {
+                reason: crate::model::MemoryUnavailable::NotSupported,
+            },
         })
     }
 
