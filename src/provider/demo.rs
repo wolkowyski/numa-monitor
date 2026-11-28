@@ -167,7 +167,7 @@ impl NumaProvider for DemoProvider {
             })
             .collect();
         Ok(Topology {
-            os: "Demo (datos simulados)".into(),
+            os: "Demo".into(),
             cpu_model: cpu_model.into(),
             logical_cpus: self.cpu.len() as u32,
             nodes,
@@ -256,6 +256,8 @@ mod tests {
         assert_eq!(t.nodes[0].cpus, (0..12).collect::<Vec<_>>());
         assert!(t.nodes[1].cpus.is_empty() && t.nodes[1].has_memory);
         assert_eq!(t.cpu_model, "AMD Ryzen 5 7600 6-Core Processor");
+        // Texto neutral: no depende del idioma de la interfaz.
+        assert_eq!(t.os, "Demo");
     }
 
     #[test]

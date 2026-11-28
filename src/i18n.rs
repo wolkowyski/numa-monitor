@@ -135,6 +135,7 @@ texts! {
     ns_local,
     ns_local_help,
     start_error_hint,
+    unknown,
 }
 
 pub const ES: Texts = Texts {
@@ -239,6 +240,7 @@ Opciones:
     ns_local: "% local",
     ns_local_help: "Parte de la memoria de este nodo que usan procesos del propio nodo.",
     start_error_hint: "Si estás en una máquina virtual o por escritorio remoto, puede faltar aceleración gráfica. El reporte por consola funciona igual: numa-monitor --report",
+    unknown: "Desconocido",
 };
 
 pub const EN: Texts = Texts {
@@ -343,6 +345,7 @@ Options:
     ns_local: "% local",
     ns_local_help: "Share of this node's memory used by processes on the same node.",
     start_error_hint: "On a virtual machine or over remote desktop, graphics acceleration may be missing. The console report still works: numa-monitor --report",
+    unknown: "Unknown",
 };
 
 pub fn texts(lang: Lang) -> &'static Texts {

@@ -4,6 +4,7 @@
 use numa_monitor::provider::win::WindowsProvider;
 use numa_monitor::provider::NumaProvider;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::Threading::{GetActiveProcessorCount, ALL_PROCESSOR_GROUPS};
 
 #[test]
 fn windows_real_smoke() {
@@ -11,8 +12,10 @@ fn windows_real_smoke() {
     let t = p.topology().unwrap();
     println!("{t:#?}");
     assert!(!t.nodes.is_empty());
+    // Los hilos repartidos entre nodos tienen que ser todos los que Windows tiene activos.
     let cpus: usize = t.nodes.iter().map(|n| n.cpus.len()).sum();
-    assert_eq!(cpus as u32, t.logical_cpus);
+    let active = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
+    assert_eq!(cpus as u32, active, "hilos por nodo vs. activos");
     assert!(cpus > 0);
 
     p.sample().unwrap();

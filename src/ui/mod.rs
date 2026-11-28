@@ -65,6 +65,8 @@ fn native_renderer(r: Renderer) -> eframe::Renderer {
 
 struct App {
     settings: Settings,
+    /// Idioma del sistema, detectado una sola vez al abrir.
+    system_lang: Lang,
     sampler: Option<Sampler>,
     shared: Option<Shared>,
     start_error: Option<String>,
@@ -99,6 +101,7 @@ impl App {
         let shared = sampler.as_ref().map(|s| s.shared());
         Self {
             settings,
+            system_lang: detect_lang(),
             sampler,
             shared,
             start_error,
@@ -111,7 +114,7 @@ impl App {
     }
 
     fn lang(&self) -> Lang {
-        self.settings.lang.unwrap_or_else(detect_lang)
+        self.settings.lang.unwrap_or(self.system_lang)
     }
 }
 
@@ -219,7 +222,7 @@ impl eframe::App for App {
                 ui.label(RichText::new(t.copied).weak());
             }
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&topology.cpu_model).weak());
+                ui.label(RichText::new(crate::report::cpu_label(&topology, self.lang())).weak());
                 ui.label(RichText::new("·").weak());
                 ui.label(RichText::new(&topology.os).weak());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -118,7 +118,7 @@ impl LinuxProvider {
                     .and_then(|l| l.split_once(':'))
                     .map(|(_, v)| v.trim().to_string())
             })
-            .unwrap_or_else(|| "Desconocido".into())
+            .unwrap_or_default()
     }
 
     fn os_name(&self) -> String {

@@ -166,9 +166,7 @@ mod imp {
         PdhOpenQueryW, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W,
         PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
     };
-    use windows::Win32::System::Registry::{
-        RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
-    };
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     use windows::Win32::System::SystemInformation::{
         GetLogicalProcessorInformationEx, RelationNumaNode, RelationNumaNodeEx, GROUP_AFFINITY,
         LOGICAL_PROCESSOR_RELATIONSHIP, NUMA_NODE_RELATIONSHIP,
@@ -396,7 +394,6 @@ mod imp {
         let product = reg_string(key, w!("ProductName")).unwrap_or_else(|| "Windows".into());
         let display = reg_string(key, w!("DisplayVersion"));
         let build = reg_string(key, w!("CurrentBuild")).and_then(|b| b.parse().ok());
-        let _ = RRF_RT_REG_DWORD;
         os_label(&product, display.as_deref(), build)
     }
 
@@ -405,7 +402,7 @@ mod imp {
             w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"),
             w!("ProcessorNameString"),
         )
-        .unwrap_or_else(|| "Desconocido".into())
+        .unwrap_or_default()
     }
 
     /// Tiempos por CPU global (grupo * 64 + índice), grupo por grupo.

@@ -11,7 +11,25 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  check-version:
+    # El tag tiene que coincidir con la versión de Cargo.toml y tener su entrada en CHANGELOG.md.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo_version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          if [ "$tag" != "$cargo_version" ]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con la versión de Cargo.toml ($cargo_version)"
+            exit 1
+          fi
+          if ! grep -q "^## \[$tag\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md no tiene una sección para $tag"
+            exit 1
+          fi
+
   windows:
+    needs: check-version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +51,7 @@ jobs:
 
   linux:
     # Ubuntu 22.04: glibc más vieja, el binario funciona en más distros.
+    needs: check-version
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

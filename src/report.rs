@@ -34,6 +34,15 @@ pub fn fmt_gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
 }
 
+/// Modelo de CPU, o "Desconocido"/"Unknown" si el sistema no lo informa.
+pub fn cpu_label(t: &Topology, lang: Lang) -> &str {
+    if t.cpu_model.trim().is_empty() {
+        texts(lang).unknown
+    } else {
+        &t.cpu_model
+    }
+}
+
 fn opt_gib(b: Option<u64>) -> String {
     b.map(fmt_gib).unwrap_or_else(|| "—".into())
 }
@@ -97,7 +106,7 @@ pub fn to_text(t: &Topology, s: &Sample, lang: Lang) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "{}", tx.report_title);
     let _ = writeln!(o, "{}: {}", tx.label_os, t.os);
-    let _ = writeln!(o, "{}: {}", tx.label_cpu, t.cpu_model);
+    let _ = writeln!(o, "{}: {}", tx.label_cpu, cpu_label(t, lang));
     let _ = writeln!(o, "{}: {}", tx.label_threads, t.logical_cpus);
     let _ = writeln!(o);
     for (level, title, detail) in describe(&evaluate(t), lang) {
@@ -133,7 +142,7 @@ pub fn to_markdown(t: &Topology, s: &Sample, lang: Lang) -> String {
     let _ = writeln!(o, "### {}", tx.report_title);
     let _ = writeln!(o);
     let _ = writeln!(o, "- **{}:** {}", tx.label_os, t.os);
-    let _ = writeln!(o, "- **{}:** {}", tx.label_cpu, t.cpu_model);
+    let _ = writeln!(o, "- **{}:** {}", tx.label_cpu, cpu_label(t, lang));
     let _ = writeln!(o, "- **{}:** {}", tx.label_threads, t.logical_cpus);
     for (level, title, detail) in describe(&evaluate(t), lang) {
         let _ = writeln!(
@@ -224,6 +233,15 @@ mod tests {
         assert!(r.contains("0-11"), "{r}");
         assert!(r.contains("AMD Ryzen 5 7600"), "{r}");
         assert!(r.contains(VERSION), "{r}");
+    }
+
+    #[test]
+    fn modelo_desconocido_en_el_idioma_del_reporte() {
+        let (mut t, s) = demo(DemoProfile::Single);
+        t.cpu_model = String::new();
+        assert!(to_text(&t, &s, Lang::Es).contains("Procesador: Desconocido"));
+        assert!(to_text(&t, &s, Lang::En).contains("Processor: Unknown"));
+        assert!(to_markdown(&t, &s, Lang::En).contains("Unknown"));
     }
 
     #[test]

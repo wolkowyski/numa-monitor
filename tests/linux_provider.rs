@@ -94,6 +94,22 @@ fn segunda_muestra_sin_cambios() {
 }
 
 #[test]
+fn cpu_offline_y_modelo_desconocido() {
+    let mut p = fixture("offline");
+    let t = p.topology().unwrap();
+    // Sin /proc/cpuinfo el modelo queda vacío (la interfaz muestra "Desconocido"/"Unknown").
+    assert_eq!(t.cpu_model, "");
+    assert_eq!(t.nodes[0].cpus, vec![0, 1, 2, 3]);
+    let s = p.sample().unwrap();
+    assert_eq!(
+        s.cpus.iter().map(|c| c.cpu).collect::<Vec<_>>(),
+        vec![0, 1, 3]
+    );
+    // El promedio del nodo no se rompe por la CPU que falta: todavía no hay datos.
+    assert_eq!(s.node_cpu_avg(&t.nodes[0]), None);
+}
+
+#[test]
 fn raiz_inexistente_es_error() {
     let mut p = LinuxProvider::with_root(PathBuf::from("/no/existe/numa"));
     assert!(p.topology().is_err());
