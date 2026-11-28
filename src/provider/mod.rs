@@ -12,3 +12,25 @@ pub trait NumaProvider: Send {
     /// así que en la primera llamada valen `None`.
     fn sample(&mut self) -> anyhow::Result<Sample>;
 }
+
+/// El proveedor del sistema operativo actual, o el demo si se pidió.
+pub fn create_provider(demo: Option<demo::DemoProfile>) -> anyhow::Result<Box<dyn NumaProvider>> {
+    if let Some(profile) = demo {
+        return Ok(Box::new(demo::DemoProvider::new(profile, seed())));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Ok(Box::new(linux::LinuxProvider::new()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        anyhow::bail!("este sistema operativo todavía no está soportado")
+    }
+}
+
+fn seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1)
+}
