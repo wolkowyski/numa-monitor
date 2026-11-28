@@ -3,6 +3,19 @@
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [versionado semántico](https://semver.org/lang/es/).
 
+## [1.0.0] - 2026-11-28
+
+Primera versión estable. El código es el mismo de la 0.9.0, ahora probado en hardware real.
+
+### Probado
+
+- Windows 11 25H2 con un Ryzen 5 7600 y RAM mezclada de 32 + 16 GB, con la opción NUMA en Enabled y en Disabled.
+- CachyOS.
+
+### Cambiado
+
+- Los enlaces del README y de la app apuntan a `wolkowyski/numa-monitor`.
+
 ## [0.9.0] - 2026-11-28
 
 Primera versión pública, para pruebas.

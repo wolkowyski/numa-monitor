@@ -5,6 +5,16 @@ corren en Linux y en Windows. Lo que depende del hardware real se prueba a mano 
 
 Marcá cada punto y anotá cualquier diferencia.
 
+## Probado hasta ahora
+
+| Versión | Equipo | Resultado |
+|---|---|---|
+| 0.9.0 | Windows 11 25H2 (build 26200), Ryzen 5 7600, RAM 32 + 16 GB, NUMA en Enabled | Veredicto "nodo 1 de solo memoria", ventana y `--report` correctos. La app usa unos 130 MB de RAM (la mayor parte es el driver de OpenGL). |
+| 0.9.0 | El mismo equipo con NUMA en Disabled | Veredicto "un solo nodo", correcto. |
+| 0.9.0 | CachyOS, el mismo equipo | Funciona. |
+
+Falta probar: Windows 10 (build 19045 o anterior) y equipos con varios nodos con CPU (servidores, Threadripper/EPYC).
+
 ## Windows
 
 ### Con la opción NUMA activada (Enabled)
