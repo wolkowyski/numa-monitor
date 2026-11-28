@@ -148,6 +148,20 @@ texts! {
     live_busiest,
     live_desc_single_channel,
     live_desc_memory_only,
+    mem_title,
+    mem_empty,
+    mem_size_unknown,
+    mem_split,
+    mem_needs_root,
+    mem_not_supported,
+    mem_error,
+    mem_col_slot,
+    mem_col_channel,
+    mem_col_size,
+    mem_col_type,
+    mem_col_speed,
+    mem_col_maker,
+    mem_col_model,
 }
 
 pub const ES: Texts = Texts {
@@ -265,6 +279,20 @@ Opciones:
     live_busiest: "Ahora: el nodo más cargado es el {node} ({pct}).",
     live_desc_single_channel: "de un solo canal",
     live_desc_memory_only: "de solo memoria",
+    mem_title: "Módulos de RAM",
+    mem_empty: "vacío",
+    mem_size_unknown: "tamaño desconocido",
+    mem_split: "Doble canal: {dual} · Un solo canal: {single}",
+    mem_needs_root: "Linux solo deja leer los módulos de RAM a root. Para verlos: sudo numa-monitor --report",
+    mem_not_supported: "Este sistema no informa los módulos de RAM.",
+    mem_error: "No se pudieron leer los módulos de RAM: {err}",
+    mem_col_slot: "Slot",
+    mem_col_channel: "Canal",
+    mem_col_size: "Tamaño",
+    mem_col_type: "Tipo",
+    mem_col_speed: "Velocidad",
+    mem_col_maker: "Fabricante",
+    mem_col_model: "Modelo",
 };
 
 pub const EN: Texts = Texts {
@@ -382,6 +410,20 @@ Options:
     live_busiest: "Now: the busiest node is {node} ({pct}).",
     live_desc_single_channel: "the single-channel part",
     live_desc_memory_only: "which is memory-only",
+    mem_title: "Memory modules",
+    mem_empty: "empty",
+    mem_size_unknown: "unknown size",
+    mem_split: "Dual channel: {dual} · Single channel: {single}",
+    mem_needs_root: "Linux only lets root read the RAM modules. To see them: sudo numa-monitor --report",
+    mem_not_supported: "This system does not report the RAM modules.",
+    mem_error: "Could not read the RAM modules: {err}",
+    mem_col_slot: "Slot",
+    mem_col_channel: "Channel",
+    mem_col_size: "Size",
+    mem_col_type: "Type",
+    mem_col_speed: "Speed",
+    mem_col_maker: "Manufacturer",
+    mem_col_model: "Model",
 };
 
 pub fn texts(lang: Lang) -> &'static Texts {
