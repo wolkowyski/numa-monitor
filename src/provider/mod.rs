@@ -1,5 +1,6 @@
 //! Fuentes de datos: cada sistema operativo implementa [`NumaProvider`].
 
+pub mod demo;
 pub mod linux;
 
 use crate::model::{Sample, Topology};
