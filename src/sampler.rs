@@ -20,17 +20,26 @@ pub struct State {
     pub history: History,
     /// Error de la última lectura, si falló. Se limpia con la siguiente buena.
     pub error: Option<String>,
-    pub csv: Option<CsvLogger>,
+    /// Archivo que se está grabando, si hay una grabación activa.
+    pub csv_path: Option<PathBuf>,
     pub csv_error: Option<String>,
 }
 
 pub type Shared = Arc<Mutex<State>>;
 
+type CsvSlot = Arc<Mutex<Option<CsvLogger>>>;
+
 pub struct Sampler {
     shared: Shared,
+    /// El CSV va en su propio lock: un disco lento no traba el estado que lee la interfaz.
+    csv: CsvSlot,
     interval_ms: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Sampler {
@@ -42,32 +51,32 @@ impl Sampler {
         let mut provider = provider;
         let topology = provider.topology()?;
         let shared: Shared = Arc::new(Mutex::new(State {
-            topology,
+            topology: topology.clone(),
             latest: None,
             history: History::new(HISTORY_SECS),
             error: None,
-            csv: None,
+            csv_path: None,
             csv_error: None,
         }));
+        let csv: CsvSlot = Arc::new(Mutex::new(None));
         let interval = Arc::new(AtomicU64::new(interval_ms));
         let stop = Arc::new(AtomicBool::new(false));
         let handle = {
-            let (shared, interval, stop) = (shared.clone(), interval.clone(), stop.clone());
+            let (shared, csv, interval, stop) =
+                (shared.clone(), csv.clone(), interval.clone(), stop.clone());
             std::thread::Builder::new()
                 .name("numa-sampler".into())
                 .spawn(move || {
                     let start = Instant::now();
                     while !stop.load(Ordering::Relaxed) {
                         let tick = Instant::now();
-                        let result = provider.sample();
-                        {
-                            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
-                            match result {
-                                Ok(sample) => {
-                                    record(&mut st, sample, start.elapsed().as_secs_f64())
-                                }
-                                Err(e) => st.error = Some(format!("{e:#}")),
+                        match provider.sample() {
+                            Ok(sample) => {
+                                let t = start.elapsed().as_secs_f64();
+                                record(&mut lock(&shared), sample.clone(), t);
+                                write_csv(&csv, &shared, &topology, &sample);
                             }
+                            Err(e) => lock(&shared).error = Some(format!("{e:#}")),
                         }
                         on_update();
                         // Dormir de a poco para reaccionar rápido a cambios de intervalo y al cierre.
@@ -84,6 +93,7 @@ impl Sampler {
         };
         Ok(Self {
             shared,
+            csv,
             interval_ms: interval,
             stop,
             handle: Some(handle),
@@ -102,14 +112,16 @@ impl Sampler {
     pub fn start_csv(&self, dir: &Path) -> anyhow::Result<PathBuf> {
         let logger = CsvLogger::create(dir, chrono::Local::now())?;
         let path = logger.path().to_path_buf();
-        let mut st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-        st.csv = Some(logger);
+        *lock(&self.csv) = Some(logger);
+        let mut st = lock(&self.shared);
+        st.csv_path = Some(path.clone());
         st.csv_error = None;
         Ok(path)
     }
 
     pub fn stop_csv(&self) {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner()).csv = None;
+        *lock(&self.csv) = None;
+        lock(&self.shared).csv_path = None;
     }
 }
 
@@ -129,14 +141,26 @@ fn record(st: &mut State, sample: Sample, t: f64) {
             },
         );
     }
-    if let Some(csv) = st.csv.as_mut() {
-        if let Err(e) = csv.write(&st.topology, &sample) {
-            st.csv_error = Some(format!("{e:#}"));
-            st.csv = None;
-        }
-    }
     st.latest = Some(sample);
     st.error = None;
+}
+
+/// Escribe la muestra en el CSV fuera del lock del estado. Si falla, corta la grabación.
+fn write_csv(
+    csv: &Mutex<Option<CsvLogger>>,
+    shared: &Shared,
+    topology: &Topology,
+    sample: &Sample,
+) {
+    let mut guard = lock(csv);
+    let Some(logger) = guard.as_mut() else { return };
+    if let Err(e) = logger.write(topology, sample) {
+        *guard = None;
+        drop(guard);
+        let mut st = lock(shared);
+        st.csv_error = Some(format!("{e:#}"));
+        st.csv_path = None;
+    }
 }
 
 impl Drop for Sampler {
@@ -285,6 +309,28 @@ mod tests {
     }
 
     #[test]
+    fn csv_lento_no_bloquea_el_estado() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Sampler::start(demo(), 10, Box::new(|| {})).unwrap();
+        s.start_csv(dir.path()).unwrap();
+        let sh = s.shared();
+        // Simula un disco lento: el CSV queda ocupado 300 ms.
+        let guard = s.csv.lock().unwrap();
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_millis(300) {
+            let lock_wait = Instant::now();
+            let _st = sh.lock().unwrap();
+            assert!(
+                lock_wait.elapsed() < Duration::from_millis(50),
+                "la interfaz quedaría trabada"
+            );
+            drop(_st);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(guard);
+    }
+
+    #[test]
     fn graba_csv() {
         let dir = tempfile::tempdir().unwrap();
         let s = Sampler::start(demo(), 20, Box::new(|| {})).unwrap();
@@ -298,8 +344,9 @@ mod tests {
             .series(0)
             .len()
             > n + 3));
+        assert_eq!(sh.lock().unwrap().csv_path.as_deref(), Some(path.as_path()));
         s.stop_csv();
-        assert!(sh.lock().unwrap().csv.is_none());
+        assert!(sh.lock().unwrap().csv_path.is_none());
         let lines = std::fs::read_to_string(path).unwrap().lines().count();
         assert!(lines > 2 * 3, "{lines} líneas");
     }

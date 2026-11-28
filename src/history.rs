@@ -10,6 +10,7 @@ pub struct Point {
     pub cpu_pct: Option<f32>,
 }
 
+#[derive(Clone)]
 pub struct History {
     window_secs: f64,
     series: BTreeMap<u32, VecDeque<Point>>,

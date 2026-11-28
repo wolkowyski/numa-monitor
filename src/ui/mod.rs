@@ -138,13 +138,16 @@ impl eframe::App for App {
         };
 
         // Copia de lo necesario: el lock no se mantiene mientras se dibuja.
-        let (topology, latest, error, csv_path, csv_error) = {
+        // El historial también se copia para dibujar los gráficos sin el lock.
+        let (topology, latest, history, error, csv_path, csv_error) = {
             let st = shared.lock().unwrap_or_else(|e| e.into_inner());
             (
                 st.topology.clone(),
                 st.latest.clone(),
+                // Solo hace falta el historial en las pestañas con gráficos.
+                matches!(self.tab, Tab::Summary | Tab::History).then(|| st.history.clone()),
                 st.error.clone(),
-                st.csv.as_ref().map(|c| c.path().to_path_buf()),
+                st.csv_path.clone(),
                 st.csv_error.clone(),
             )
         };
@@ -263,18 +266,20 @@ impl eframe::App for App {
                     (Some(s), Tab::Summary) => {
                         cards::node_cards(ui, t, &topology, s);
                         ui.add_space(12.0);
-                        let hist = shared.lock().unwrap_or_else(|e| e.into_inner());
-                        history::short_chart(ui, t, &topology, &hist.history, 120.0);
+                        if let Some(h) = &history {
+                            history::short_chart(ui, t, &topology, h, 120.0);
+                        }
                     }
                     (Some(_), Tab::History) => {
-                        let hist = shared.lock().unwrap_or_else(|e| e.into_inner());
-                        history::full_chart(
-                            ui,
-                            t,
-                            &topology,
-                            &hist.history,
-                            &mut self.settings.history_secs,
-                        );
+                        if let Some(h) = &history {
+                            history::full_chart(
+                                ui,
+                                t,
+                                &topology,
+                                h,
+                                &mut self.settings.history_secs,
+                            );
+                        }
                     }
                     (Some(s), Tab::Topology) => topology::show(ui, t, &topology, s),
                     (Some(s), Tab::NumaStat) => numastat::show(ui, t, &topology, s),
