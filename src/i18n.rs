@@ -134,6 +134,7 @@ texts! {
     ns_other_help,
     ns_local,
     ns_local_help,
+    start_error_hint,
 }
 
 pub const ES: Texts = Texts {
@@ -172,6 +173,7 @@ Opciones:
   --report            Imprime un reporte de la PC y sale
   --report --json     Lo mismo, en JSON
   --demo[=perfil]     Usa datos simulados: mixed (por defecto), single, server
+  --renderer=wgpu     Windows: dibuja con DirectX 12 en vez de OpenGL
   -V, --version       Muestra la versión
   -h, --help          Muestra esta ayuda",
     cli_unknown_arg: "Argumento desconocido: {arg}",
@@ -236,6 +238,7 @@ Opciones:
     ns_other_help: "Memoria de este nodo usada por procesos que corren en otro nodo.",
     ns_local: "% local",
     ns_local_help: "Parte de la memoria de este nodo que usan procesos del propio nodo.",
+    start_error_hint: "Si estás en una máquina virtual o por escritorio remoto, puede faltar aceleración gráfica. El reporte por consola funciona igual: numa-monitor --report",
 };
 
 pub const EN: Texts = Texts {
@@ -274,6 +277,7 @@ Options:
   --report            Print a report of this PC and exit
   --report --json     The same, as JSON
   --demo[=profile]    Use simulated data: mixed (default), single, server
+  --renderer=wgpu     Windows: draw with DirectX 12 instead of OpenGL
   -V, --version       Show the version
   -h, --help          Show this help",
     cli_unknown_arg: "Unknown argument: {arg}",
@@ -338,6 +342,7 @@ Options:
     ns_other_help: "Memory on this node used by processes running on another node.",
     ns_local: "% local",
     ns_local_help: "Share of this node's memory used by processes on the same node.",
+    start_error_hint: "On a virtual machine or over remote desktop, graphics acceleration may be missing. The console report still works: numa-monitor --report",
 };
 
 pub fn texts(lang: Lang) -> &'static Texts {

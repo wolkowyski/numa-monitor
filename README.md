@@ -58,6 +58,9 @@ Bajá la última versión desde [Releases](../../releases/latest):
 2. El ejecutable no está firmado digitalmente, así que la primera vez Windows SmartScreen puede mostrar un aviso.
    Hacé clic en **Más información → Ejecutar de todas formas**.
 
+La ventana usa OpenGL. En máquinas virtuales o por escritorio remoto, donde a veces no hay OpenGL, la app se
+relanza sola con DirectX 12 (`--renderer=wgpu`). Si igual no abre, `numa-monitor --report` funciona siempre.
+
 ### Linux
 
 ```bash
@@ -106,6 +109,7 @@ numa-monitor --report          # reporte en texto
 numa-monitor --report --json   # lo mismo, en JSON
 numa-monitor --demo            # datos simulados: mixed (por defecto), single, server
 numa-monitor --demo=server
+numa-monitor --renderer=wgpu   # Windows: dibujar con DirectX 12 en vez de OpenGL
 numa-monitor --help
 ```
 

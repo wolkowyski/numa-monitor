@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use numa_monitor::cli::{parse_args, run_report, Command};
+use numa_monitor::cli::{fallback_args, parse_args, run_report, Command};
 use numa_monitor::i18n::{detect_lang, texts};
 
 fn main() {
@@ -10,11 +10,22 @@ fn main() {
         attach_console();
     }
     let code = match cmd {
-        Ok(Command::Gui { demo }) => match numa_monitor::ui::run_gui(demo) {
+        Ok(Command::Gui { demo, renderer }) => match numa_monitor::ui::run_gui(demo, renderer) {
             Ok(()) => 0,
             Err(e) => {
+                // Sin OpenGL 2 (máquinas virtuales, escritorio remoto): reintentar con wgpu
+                // en un proceso nuevo, porque la ventana no se puede crear dos veces.
+                if cfg!(windows) {
+                    if let Some(retry) = fallback_args(&args) {
+                        let relaunched = std::env::current_exe()
+                            .and_then(|exe| std::process::Command::new(exe).args(&retry).spawn());
+                        if relaunched.is_ok() {
+                            std::process::exit(0);
+                        }
+                    }
+                }
                 let t = texts(detect_lang());
-                show_fatal(t.start_error, &format!("{e:#}"));
+                show_fatal(t.start_error, &format!("{e:#}\n\n{}", t.start_error_hint));
                 1
             }
         },

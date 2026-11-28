@@ -55,6 +55,9 @@ Get the latest version from [Releases](../../releases/latest):
 2. The executable is not code-signed, so the first time Windows SmartScreen may warn you.
    Click **More info → Run anyway**.
 
+The window uses OpenGL. On virtual machines or over remote desktop, where OpenGL is sometimes missing, the app
+relaunches itself with DirectX 12 (`--renderer=wgpu`). If it still does not open, `numa-monitor --report` always works.
+
 ### Linux
 
 ```bash
@@ -96,6 +99,7 @@ desktop distro.
 numa-monitor --report          # text report
 numa-monitor --report --json   # same, as JSON
 numa-monitor --demo            # simulated data: mixed (default), single, server
+numa-monitor --renderer=wgpu   # Windows: draw with DirectX 12 instead of OpenGL
 numa-monitor --help
 ```
 

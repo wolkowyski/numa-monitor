@@ -5,10 +5,20 @@ use crate::provider::create_provider;
 use crate::provider::demo::DemoProfile;
 use crate::report;
 
+/// Cómo dibuja la ventana: OpenGL (liviano, por defecto) o wgpu (DirectX 12 en Windows,
+/// funciona también en máquinas virtuales y escritorio remoto sin OpenGL 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Renderer {
+    #[default]
+    Glow,
+    Wgpu,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Gui {
         demo: Option<DemoProfile>,
+        renderer: Renderer,
     },
     Report {
         json: bool,
@@ -23,6 +33,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut report = false;
     let mut json = false;
     let mut demo = None;
+    let mut renderer = Renderer::Glow;
     for a in args {
         match a.as_str() {
             "--report" => report = true,
@@ -30,6 +41,8 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             "--demo" => demo = Some(DemoProfile::Mixed),
             "-V" | "--version" => return Ok(Command::Version),
             "-h" | "--help" => return Ok(Command::Help),
+            "--renderer=glow" => renderer = Renderer::Glow,
+            "--renderer=wgpu" => renderer = Renderer::Wgpu,
             other => match other.strip_prefix("--demo=").map(DemoProfile::parse) {
                 Some(Some(p)) => demo = Some(p),
                 _ => return Err(texts(detect_lang()).cli_unknown_arg.replace("{arg}", other)),
@@ -44,8 +57,28 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
     Ok(if report {
         Command::Report { json, demo }
     } else {
-        Command::Gui { demo }
+        Command::Gui { demo, renderer }
     })
+}
+
+/// Si la ventana no abrió con OpenGL, los argumentos para relanzar la app con wgpu.
+/// `None` si ya se intentó con wgpu (para no relanzar en bucle) o si no era la ventana.
+pub fn fallback_args(args: &[String]) -> Option<Vec<String>> {
+    match parse_args(args) {
+        Ok(Command::Gui {
+            renderer: Renderer::Glow,
+            ..
+        }) => {
+            let mut out: Vec<String> = args
+                .iter()
+                .filter(|a| !a.starts_with("--renderer="))
+                .cloned()
+                .collect();
+            out.push("--renderer=wgpu".into());
+            Some(out)
+        }
+        _ => None,
+    }
 }
 
 /// Imprime el reporte y devuelve el código de salida.
@@ -86,7 +119,13 @@ mod tests {
 
     #[test]
     fn sin_argumentos_abre_la_ventana() {
-        assert_eq!(p(&[]), Ok(Command::Gui { demo: None }));
+        assert_eq!(
+            p(&[]),
+            Ok(Command::Gui {
+                demo: None,
+                renderer: Renderer::Glow
+            })
+        );
     }
 
     #[test]
@@ -115,13 +154,15 @@ mod tests {
         assert_eq!(
             p(&["--demo"]),
             Ok(Command::Gui {
-                demo: Some(DemoProfile::Mixed)
+                demo: Some(DemoProfile::Mixed),
+                renderer: Renderer::Glow
             })
         );
         assert_eq!(
             p(&["--demo=server"]),
             Ok(Command::Gui {
-                demo: Some(DemoProfile::Server)
+                demo: Some(DemoProfile::Server),
+                renderer: Renderer::Glow
             })
         );
         assert_eq!(
@@ -145,6 +186,52 @@ mod tests {
             p(&["--json"]).is_err(),
             "--json solo tiene sentido con --report"
         );
+    }
+
+    #[test]
+    fn elegir_renderizador() {
+        assert_eq!(
+            p(&[]),
+            Ok(Command::Gui {
+                demo: None,
+                renderer: Renderer::Glow
+            })
+        );
+        assert_eq!(
+            p(&["--renderer=wgpu", "--demo"]),
+            Ok(Command::Gui {
+                demo: Some(DemoProfile::Mixed),
+                renderer: Renderer::Wgpu
+            })
+        );
+        assert_eq!(
+            p(&["--renderer=glow"]),
+            Ok(Command::Gui {
+                demo: None,
+                renderer: Renderer::Glow
+            })
+        );
+        assert!(p(&["--renderer=vulkan"]).is_err());
+    }
+
+    fn v(args: &[&str]) -> Vec<String> {
+        args.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn relanzar_con_wgpu_una_sola_vez() {
+        assert_eq!(fallback_args(&v(&[])), Some(v(&["--renderer=wgpu"])));
+        assert_eq!(
+            fallback_args(&v(&["--demo=server"])),
+            Some(v(&["--demo=server", "--renderer=wgpu"]))
+        );
+        assert_eq!(
+            fallback_args(&v(&["--renderer=glow"])),
+            Some(v(&["--renderer=wgpu"]))
+        );
+        assert_eq!(fallback_args(&v(&["--renderer=wgpu"])), None);
+        assert_eq!(fallback_args(&v(&["--report"])), None);
+        assert_eq!(fallback_args(&v(&["--nada"])), None);
     }
 
     #[test]

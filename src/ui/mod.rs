@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText, ViewportCommand, WindowLevel};
 
+use crate::cli::Renderer;
 use crate::i18n::{detect_lang, texts, Lang, Texts};
 use crate::provider::create_provider;
 use crate::provider::demo::DemoProfile;
@@ -30,7 +31,7 @@ enum Tab {
     NumaStat,
 }
 
-pub fn run_gui(demo: Option<DemoProfile>) -> anyhow::Result<()> {
+pub fn run_gui(demo: Option<DemoProfile>, renderer: Renderer) -> anyhow::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1000.0, 680.0])
@@ -42,6 +43,7 @@ pub fn run_gui(demo: Option<DemoProfile>) -> anyhow::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport,
+        renderer: native_renderer(renderer),
         ..Default::default()
     };
     eframe::run_native(
@@ -50,6 +52,15 @@ pub fn run_gui(demo: Option<DemoProfile>) -> anyhow::Result<()> {
         Box::new(move |cc| Ok(Box::new(App::new(cc, demo)))),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+fn native_renderer(r: Renderer) -> eframe::Renderer {
+    match r {
+        #[cfg(windows)]
+        Renderer::Wgpu => eframe::Renderer::Wgpu,
+        // wgpu solo se incluye en Windows; en Linux siempre OpenGL.
+        _ => eframe::Renderer::Glow,
+    }
 }
 
 struct App {
