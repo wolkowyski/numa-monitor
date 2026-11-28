@@ -21,7 +21,7 @@ use crate::verdict::{describe, evaluate, Level};
 use settings::{Settings, HISTORY_WINDOWS, INTERVALS_MS};
 
 const SETTINGS_KEY: &str = "settings";
-pub const PROJECT_URL: &str = "https://github.com/OWNER/numa-monitor";
+pub const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {

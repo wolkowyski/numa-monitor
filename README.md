@@ -120,7 +120,7 @@ numa-monitor --help
 Hace falta [Rust](https://rustup.rs) estable.
 
 ```bash
-git clone https://github.com/OWNER/numa-monitor
+git clone https://github.com/wolkowyski/numa-monitor
 cd numa-monitor
 cargo run --release            # o: cargo run --release -- --demo
 cargo test

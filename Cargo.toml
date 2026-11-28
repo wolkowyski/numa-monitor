@@ -6,7 +6,7 @@ description = "Monitor NUMA: nodos NUMA, RAM y CPU por nodo en vivo, para Window
 license = "MIT"
 authors = ["Braian Wolkowyski"]
 readme = "README.md"
-repository = "https://github.com/OWNER/numa-monitor"
+repository = "https://github.com/wolkowyski/numa-monitor"
 keywords = ["numa", "memory", "monitor", "ram", "cpu"]
 categories = ["command-line-utilities", "visualization"]
 
