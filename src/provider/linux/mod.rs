@@ -10,8 +10,12 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use crate::cpu::{usage_pct, CpuTimes};
-use crate::model::{CpuSample, Node, NodeMem, NodeSample, NumaStat, Sample, Topology};
+use crate::model::{
+    CpuSample, MemoryInfo, MemorySource, MemoryUnavailable, Node, NodeMem, NodeSample, NumaStat,
+    Sample, Topology,
+};
 use crate::provider::NumaProvider;
+use crate::smbios::parse_memory_devices;
 use parse::RawNumaStat;
 
 pub struct LinuxProvider {
@@ -41,6 +45,28 @@ impl LinuxProvider {
     fn read(&self, rel: &str) -> Result<String> {
         let p = self.path(rel);
         fs::read_to_string(&p).with_context(|| format!("no se pudo leer {}", p.display()))
+    }
+
+    /// Módulos de RAM desde la tabla DMI cruda. Normalmente solo la puede leer root.
+    fn memory_info(&self) -> MemoryInfo {
+        let reason = match fs::read(self.path("sys/firmware/dmi/tables/DMI")) {
+            Ok(table) => {
+                let modules = parse_memory_devices(&table);
+                if !modules.is_empty() {
+                    return MemoryInfo::Known {
+                        modules,
+                        source: MemorySource::Smbios,
+                    };
+                }
+                MemoryUnavailable::Error("la tabla DMI no informa módulos de memoria".into())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                MemoryUnavailable::NeedsRoot
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => MemoryUnavailable::NotSupported,
+            Err(e) => MemoryUnavailable::Error(e.to_string()),
+        };
+        MemoryInfo::Unavailable { reason }
     }
 
     fn node_dir(&self) -> PathBuf {
@@ -228,6 +254,7 @@ impl NumaProvider for LinuxProvider {
             logical_cpus,
             nodes,
             distances,
+            memory: self.memory_info(),
         })
     }
 

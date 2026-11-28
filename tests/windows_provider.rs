@@ -1,6 +1,7 @@
 //! Test de humo del proveedor real de Windows (corre en el runner de CI y en cualquier PC con Windows).
 #![cfg(windows)]
 
+use numa_monitor::model::{MemoryInfo, MemorySource};
 use numa_monitor::provider::win::WindowsProvider;
 use numa_monitor::provider::NumaProvider;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -37,6 +38,20 @@ fn windows_real_smoke() {
     assert!(
         (total as f64 - phys).abs() / phys < 0.10,
         "suma por nodo {total} vs RAM total {}",
+        ms.ullTotalPhys
+    );
+
+    // Módulos de RAM desde SMBIOS: la suma de los instalados es la RAM física
+    // (Windows reserva un poco, por eso el margen).
+    let MemoryInfo::Known { modules, source } = &t.memory else {
+        panic!("sin módulos de RAM: {:?}", t.memory);
+    };
+    assert_eq!(*source, MemorySource::Smbios);
+    let installed: u64 = modules.iter().filter_map(|m| m.size).sum();
+    assert!(installed > 0, "{modules:#?}");
+    assert!(
+        (installed as f64 - phys).abs() / phys < 0.10,
+        "módulos {installed} vs RAM total {}",
         ms.ullTotalPhys
     );
 }

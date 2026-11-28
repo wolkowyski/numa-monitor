@@ -27,6 +27,10 @@ Intel con SNC, etc.
 ## Qué muestra
 
 - **Veredicto:** si NUMA está activo y qué tipo de configuración es, explicado en lenguaje simple.
+- **Ahora mismo:** una línea en vivo que dice si todo entra en la RAM rápida o si los programas ya usan el
+  nodo de solo memoria. Con NUMA desactivado y RAM mezclada, te dice qué opción buscar en la BIOS.
+- **Memoria:** los módulos de RAM de cada slot (tamaño, tipo, velocidad, marca y modelo) y cuánta memoria
+  corre en doble canal y cuánta en un solo canal.
 - **RAM por nodo:** total, en uso, caché, libre y modificada.
 - **CPU por nodo:** qué hilos pertenecen a cada nodo y cuánto se usa cada uno.
 - **Historial:** gráfico de RAM y CPU por nodo de los últimos 2, 5 o 10 minutos.
@@ -38,6 +42,8 @@ Intel con SNC, etc.
 - Interfaz en **español e inglés**, tema oscuro y claro.
 
 No necesita permisos de administrador ni root, y no instala nada.
+
+![Memoria](docs/screenshots/memoria.png)
 
 | Historial | Topología | Estadísticas NUMA |
 |---|---|---|
@@ -84,6 +90,12 @@ Están instaladas en cualquier distro con escritorio.
 - **Hilos:** cada casilla es un hilo de CPU, coloreado según su uso (gris = sin carga, rojo = al máximo).
 - **Distancias NUMA (Linux):** 10 es el acceso a la memoria del propio nodo. Cuanto más alto el número,
   más lento es llegar a esa memoria.
+- **Doble canal / un solo canal:** con un módulo en cada canal, la memoria se lee de los dos a la vez (doble
+  canal). Si un canal tiene más que el otro, lo que sobra se lee de un solo canal, que es más lento. Con
+  16 + 32 GB, por ejemplo, 32 GB van en doble canal y 16 GB en un solo canal.
+- **Ahora mismo:** "en uso" no cuenta la caché, porque el sistema la libera sola.
+- **Módulos en Linux:** el sistema solo deja leer la tabla de módulos a root. Si la pestaña Memoria lo pide,
+  `sudo numa-monitor --report` los muestra en la terminal (no hace falta abrir la ventana con sudo).
 
 ### ¿Qué significa el veredicto?
 

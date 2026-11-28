@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use numa_monitor::model::{MemoryInfo, MemorySource, MemoryUnavailable};
 use numa_monitor::provider::linux::LinuxProvider;
 use numa_monitor::provider::NumaProvider;
 
@@ -130,4 +131,79 @@ fn real_machine_smoke() {
     let s2 = p.sample().unwrap();
     assert!(s2.cpus.iter().any(|c| c.usage_pct.is_some()));
     println!("{t:#?}");
+}
+
+/// Copia un árbol de fixtures a un directorio temporal para poder modificarlo.
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &dest);
+        } else {
+            std::fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}
+
+/// El fixture `mixed` más la tabla DMI cruda de la PC de referencia.
+fn mixed_with_dmi() -> (tempfile::TempDir, PathBuf) {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let dir = tempfile::tempdir().unwrap();
+    copy_tree(&base.join("linux/mixed"), dir.path());
+    let dmi = dir.path().join("sys/firmware/dmi/tables/DMI");
+    std::fs::create_dir_all(dmi.parent().unwrap()).unwrap();
+    std::fs::copy(base.join("smbios/ryzen-mixed-type17.bin"), &dmi).unwrap();
+    (dir, dmi)
+}
+
+#[test]
+fn dmi_desde_fixture() {
+    let (dir, _) = mixed_with_dmi();
+    let t = LinuxProvider::with_root(dir.path().to_path_buf())
+        .topology()
+        .unwrap();
+    let MemoryInfo::Known { source, .. } = &t.memory else {
+        panic!("{:?}", t.memory);
+    };
+    assert_eq!(*source, MemorySource::Smbios);
+    let sizes: Vec<u64> = t.memory.installed().iter().filter_map(|m| m.size).collect();
+    assert_eq!(sizes, vec![16 * GIB, 32 * GIB]);
+}
+
+#[test]
+fn dmi_ausente_not_supported() {
+    let t = fixture("mixed").topology().unwrap();
+    assert_eq!(
+        t.memory,
+        MemoryInfo::Unavailable {
+            reason: MemoryUnavailable::NotSupported
+        }
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn dmi_sin_permiso_needs_root() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // Como root se puede leer igual: el test no aplica.
+    if std::fs::metadata("/proc/self")
+        .map(|m| m.uid())
+        .unwrap_or(0)
+        == 0
+    {
+        return;
+    }
+    let (dir, dmi) = mixed_with_dmi();
+    std::fs::set_permissions(&dmi, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let t = LinuxProvider::with_root(dir.path().to_path_buf())
+        .topology()
+        .unwrap();
+    assert_eq!(
+        t.memory,
+        MemoryInfo::Unavailable {
+            reason: MemoryUnavailable::NeedsRoot
+        }
+    );
 }

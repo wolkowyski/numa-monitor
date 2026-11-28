@@ -23,6 +23,73 @@ pub struct Topology {
     pub nodes: Vec<Node>,
     /// Matriz de distancias NUMA (10 = local). Solo Linux.
     pub distances: Option<Vec<Vec<u32>>>,
+    /// Módulos de RAM instalados (se leen una sola vez, al arrancar).
+    pub memory: MemoryInfo,
+}
+
+/// Un slot de memoria según la tabla SMBIOS (tipo 17). Sin números de serie.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemoryModule {
+    /// Slot, por ejemplo `"DIMM 1"`.
+    pub device_locator: String,
+    /// Banco o canal, por ejemplo `"P0 CHANNEL A"`.
+    pub bank_locator: String,
+    /// Bytes. `None` = slot vacío (o tamaño desconocido, ver `size_unknown`).
+    pub size: Option<u64>,
+    /// Hay un módulo, pero el firmware no informa su tamaño.
+    pub size_unknown: bool,
+    pub mem_type: Option<String>,
+    /// Velocidad que el firmware informa como máxima, en MT/s.
+    pub speed_mts: Option<u32>,
+    /// Velocidad a la que corre, en MT/s.
+    pub configured_mts: Option<u32>,
+    pub manufacturer: Option<String>,
+    pub part_number: Option<String>,
+}
+
+impl MemoryModule {
+    pub fn is_installed(&self) -> bool {
+        self.size.is_some() || self.size_unknown
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum MemorySource {
+    Smbios,
+    Udev,
+    Demo,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum MemoryUnavailable {
+    /// Linux: la tabla DMI solo la puede leer root.
+    NeedsRoot,
+    NotSupported,
+    Error(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "status")]
+pub enum MemoryInfo {
+    Known {
+        modules: Vec<MemoryModule>,
+        source: MemorySource,
+    },
+    Unavailable {
+        reason: MemoryUnavailable,
+    },
+}
+
+impl MemoryInfo {
+    /// Los slots con un módulo instalado; vacío si no se pudieron leer.
+    pub fn installed(&self) -> Vec<&MemoryModule> {
+        match self {
+            MemoryInfo::Known { modules, .. } => {
+                modules.iter().filter(|m| m.is_installed()).collect()
+            }
+            MemoryInfo::Unavailable { .. } => Vec::new(),
+        }
+    }
 }
 
 impl Topology {
@@ -173,6 +240,38 @@ mod tests {
             has_memory: true,
         };
         assert_eq!(s.node_cpu_avg(&n), None);
+    }
+
+    fn module(size: Option<u64>, size_unknown: bool) -> MemoryModule {
+        MemoryModule {
+            device_locator: "DIMM 1".into(),
+            bank_locator: "P0 CHANNEL A".into(),
+            size,
+            size_unknown,
+            mem_type: None,
+            speed_mts: None,
+            configured_mts: None,
+            manufacturer: None,
+            part_number: None,
+        }
+    }
+
+    #[test]
+    fn modulos_instalados() {
+        let known = MemoryInfo::Known {
+            modules: vec![
+                module(Some(16 * GIB), false),
+                module(None, false),
+                module(None, true),
+            ],
+            source: MemorySource::Smbios,
+        };
+        assert_eq!(known.installed().len(), 2);
+        let none = MemoryInfo::Unavailable {
+            reason: MemoryUnavailable::NeedsRoot,
+        };
+        assert!(none.installed().is_empty());
+        assert_eq!(serde_json::to_value(&known).unwrap()["status"], "Known");
     }
 
     #[test]

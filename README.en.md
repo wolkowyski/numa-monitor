@@ -26,6 +26,10 @@ It also works for any NUMA machine: multi-socket servers, Threadripper/EPYC with
 ## What it shows
 
 - **Verdict:** whether NUMA is active and what kind of setup it is, in plain language.
+- **Right now:** a live line that says whether everything fits in the fast RAM or programs already use the
+  memory-only node. With NUMA disabled and mixed RAM, it tells you which BIOS option to look for.
+- **Memory:** the RAM module in each slot (size, type, speed, brand and model) and how much memory runs in
+  dual channel and how much in single channel.
 - **RAM per node:** total, in use, cache, free and modified.
 - **CPU per node:** which threads belong to each node and how busy each one is.
 - **History:** RAM and CPU per node over the last 2, 5 or 10 minutes.
@@ -39,6 +43,8 @@ It also works for any NUMA machine: multi-socket servers, Threadripper/EPYC with
 No administrator or root rights needed, nothing to install.
 
 ![Topology](docs/screenshots/topology-en.png)
+
+![Memory](docs/screenshots/memory-en.png)
 
 ## Download
 
@@ -80,6 +86,12 @@ desktop distro.
 - **Available:** free + cache, what a program can use right away.
 - **Threads:** each square is a CPU thread, colored by usage (gray = idle, red = maxed out).
 - **NUMA distances (Linux):** 10 is access to the node's own memory; the higher, the slower.
+- **Dual channel / single channel:** with one module in each channel, memory is read from both at once (dual
+  channel). If one channel has more than the other, the extra is read from a single channel, which is
+  slower. With 16 + 32 GB, for example, 32 GB run in dual channel and 16 GB in single channel.
+- **Right now:** "in use" does not count the cache, since the system frees it on its own.
+- **Modules on Linux:** the system only lets root read the module table. If the Memory tab asks for it,
+  `sudo numa-monitor --report` shows them in the terminal (no need to open the window with sudo).
 
 | Verdict | Meaning |
 |---|---|
