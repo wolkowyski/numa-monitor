@@ -27,6 +27,11 @@ Marcá cada punto y anotá cualquier diferencia.
 - [ ] Cerrar y volver a abrir: se mantienen el idioma, el tema, el intervalo y la carpeta.
 - [ ] Consumo de la propia app en el Administrador de tareas: anotar MB de memoria y % de CPU con intervalo de 1 s.
 
+### Windows 10
+
+- [ ] En Windows 10 (build 19045 o anterior) la app abre y muestra los nodos. Usa otra forma de leer la
+      topología que Windows 11, así que conviene probarlo aparte, aunque sea en una máquina virtual.
+
 ### Con la opción NUMA desactivada (Disabled)
 
 - [ ] El veredicto dice *"El sistema ve un solo nodo"* y explica qué buscar en la BIOS.

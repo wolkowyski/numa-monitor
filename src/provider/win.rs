@@ -51,6 +51,70 @@ pub fn merge_topology(
     nodes
 }
 
+/// Registros `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` de tipo NUMA → (nodo, grupo, máscara).
+///
+/// Se leen con offsets explícitos (verificados contra las estructuras del crate `windows`
+/// en tiempo de compilación) para no crear referencias a estructuras más largas que el
+/// registro. Con `full_groups` (pedido con `RelationNumaNodeEx`, Windows 11 / Server 2022)
+/// se leen `GroupCount` máscaras; si no (Windows 10, `RelationNumaNode`) solo `GroupMask`.
+pub fn parse_numa_records(buf: &[u8], full_groups: bool) -> Vec<(u32, u16, u64)> {
+    let u16_at = |o: usize| buf.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_at = |o: usize| {
+        buf.get(o..o + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap_or([0; 4])))
+    };
+    let u64_at = |o: usize| {
+        buf.get(o..o + 8)
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])))
+    };
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    while off + rec::MASKS <= buf.len() {
+        let (Some(rel), Some(size)) = (u32_at(off + rec::RELATIONSHIP), u32_at(off + rec::SIZE))
+        else {
+            break;
+        };
+        let size = size as usize;
+        let end = (off + size).min(buf.len());
+        if rel == rec::RELATION_NUMA_NODE || rel == rec::RELATION_NUMA_NODE_EX {
+            let node = u32_at(off + rec::NODE_NUMBER).unwrap_or(0);
+            let declared = if full_groups {
+                u16_at(off + rec::GROUP_COUNT).unwrap_or(0).max(1)
+            } else {
+                1
+            };
+            for g in 0..declared as usize {
+                let o = off + rec::MASKS + g * rec::GROUP_AFFINITY_SIZE;
+                if o + rec::GROUP_AFFINITY_SIZE > end {
+                    break;
+                }
+                if let (Some(mask), Some(group)) = (u64_at(o), u16_at(o + rec::AFFINITY_GROUP)) {
+                    out.push((node, group, mask));
+                }
+            }
+        }
+        if size == 0 {
+            break;
+        }
+        off += size;
+    }
+    out
+}
+
+/// Offsets dentro de un registro `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` de tipo NUMA (x64).
+mod rec {
+    pub const RELATIONSHIP: usize = 0;
+    pub const SIZE: usize = 4;
+    /// `NUMA_NODE_RELATIONSHIP` empieza en 8.
+    pub const NODE_NUMBER: usize = 8;
+    pub const GROUP_COUNT: usize = 8 + 22;
+    pub const MASKS: usize = 8 + 24;
+    pub const GROUP_AFFINITY_SIZE: usize = 16;
+    pub const AFFINITY_GROUP: usize = 8;
+    pub const RELATION_NUMA_NODE: u32 = 1;
+    pub const RELATION_NUMA_NODE_EX: u32 = 6;
+}
+
 /// Nombre de instancia PDH (`"0"`, `"1"`, `"_Total"`) → id de nodo.
 pub fn instance_node(name: &str) -> Option<u32> {
     name.trim().parse().ok()
@@ -106,7 +170,8 @@ mod imp {
         RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
     };
     use windows::Win32::System::SystemInformation::{
-        GetLogicalProcessorInformationEx, RelationNumaNodeEx,
+        GetLogicalProcessorInformationEx, RelationNumaNode, RelationNumaNodeEx, GROUP_AFFINITY,
+        LOGICAL_PROCESSOR_RELATIONSHIP, NUMA_NODE_RELATIONSHIP,
         SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
     };
     use windows::Win32::System::Threading::{
@@ -258,41 +323,52 @@ mod imp {
     }
 
     /// (nodo, grupo, máscara) de cada nodo NUMA con procesadores.
+    /// `RelationNumaNodeEx` (todas las máscaras de grupo) existe desde el build 20348;
+    /// en Windows 10 falla y se usa `RelationNumaNode`.
     fn numa_masks() -> Result<Vec<(u32, u16, u64)>> {
+        for (relation, full_groups) in [(RelationNumaNodeEx, true), (RelationNumaNode, false)] {
+            if let Some(buf) = processor_info(relation) {
+                return Ok(super::parse_numa_records(&buf, full_groups));
+            }
+        }
+        bail!("GetLogicalProcessorInformationEx no devolvió datos NUMA")
+    }
+
+    fn processor_info(relation: LOGICAL_PROCESSOR_RELATIONSHIP) -> Option<Vec<u8>> {
         unsafe {
             let mut len = 0u32;
-            let _ = GetLogicalProcessorInformationEx(RelationNumaNodeEx, None, &mut len);
+            let _ = GetLogicalProcessorInformationEx(relation, None, &mut len);
             if len == 0 {
-                bail!("GetLogicalProcessorInformationEx no devolvió datos");
+                return None;
             }
             // u64 para que el buffer quede alineado a 8.
             let mut buf = vec![0u64; (len as usize).div_ceil(8)];
             let ptr = buf.as_mut_ptr() as *mut SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX;
-            GetLogicalProcessorInformationEx(RelationNumaNodeEx, Some(ptr), &mut len)
-                .context("GetLogicalProcessorInformationEx falló")?;
-            let base = buf.as_ptr() as *const u8;
-            let mut off = 0usize;
-            let mut out = Vec::new();
-            while off < len as usize {
-                let info = &*(base.add(off) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX);
-                if info.Relationship == RelationNumaNodeEx || info.Relationship.0 == 1 {
-                    let nn = &info.Anonymous.NumaNode;
-                    let groups = nn.GroupCount.max(1) as usize;
-                    let masks = std::ptr::addr_of!(nn.Anonymous.GroupMasks)
-                        as *const windows::Win32::System::SystemInformation::GROUP_AFFINITY;
-                    for g in 0..groups {
-                        let ga = &*masks.add(g);
-                        out.push((nn.NodeNumber, ga.Group, ga.Mask as u64));
-                    }
-                }
-                if info.Size == 0 {
-                    break;
-                }
-                off += info.Size as usize;
-            }
-            Ok(out)
+            GetLogicalProcessorInformationEx(relation, Some(ptr), &mut len).ok()?;
+            let bytes = std::slice::from_raw_parts(
+                buf.as_ptr() as *const u8,
+                (len as usize).min(buf.len() * 8),
+            );
+            Some(bytes.to_vec())
         }
     }
+
+    // Los offsets de `super::rec` tienen que coincidir con las estructuras reales de Windows.
+    const _: () = {
+        use std::mem::{offset_of, size_of};
+        assert!(offset_of!(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Size) == super::rec::SIZE);
+        assert!(
+            offset_of!(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Anonymous)
+                == super::rec::NODE_NUMBER
+        );
+        assert!(offset_of!(NUMA_NODE_RELATIONSHIP, GroupCount) + 8 == super::rec::GROUP_COUNT);
+        assert!(offset_of!(NUMA_NODE_RELATIONSHIP, Anonymous) + 8 == super::rec::MASKS);
+        assert!(size_of::<GROUP_AFFINITY>() == super::rec::GROUP_AFFINITY_SIZE);
+        assert!(offset_of!(GROUP_AFFINITY, Group) == super::rec::AFFINITY_GROUP);
+        assert!(RelationNumaNode.0 as u32 == super::rec::RELATION_NUMA_NODE);
+        assert!(RelationNumaNodeEx.0 as u32 == super::rec::RELATION_NUMA_NODE_EX);
+        assert!(size_of::<ProcessorPerformance>() == 48);
+    };
 
     fn reg_string(key: PCWSTR, value: PCWSTR) -> Option<String> {
         unsafe {
@@ -458,6 +534,57 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1024 * 1024 * 1024;
+
+    /// Arma un registro NUMA como lo devuelve GetLogicalProcessorInformationEx.
+    fn record(rel: i32, node: u32, group_count: u16, masks: &[(u16, u64)]) -> Vec<u8> {
+        let n = masks.len().max(1);
+        let size = 32 + 16 * n;
+        let mut r = vec![0u8; size];
+        r[0..4].copy_from_slice(&rel.to_le_bytes());
+        r[4..8].copy_from_slice(&(size as u32).to_le_bytes());
+        r[8..12].copy_from_slice(&node.to_le_bytes());
+        r[30..32].copy_from_slice(&group_count.to_le_bytes());
+        for (i, (g, m)) in masks.iter().enumerate() {
+            let o = 32 + 16 * i;
+            r[o..o + 8].copy_from_slice(&m.to_le_bytes());
+            r[o + 8..o + 10].copy_from_slice(&g.to_le_bytes());
+        }
+        r
+    }
+
+    #[test]
+    fn registros_formato_nuevo_con_grupos() {
+        // Windows 11: RelationNumaNodeEx (6) con dos grupos en el nodo 0.
+        let mut buf = record(6, 0, 2, &[(0, 0xFFFF_FFFF_FFFF_FFFF), (1, 0b11)]);
+        buf.extend(record(6, 1, 0, &[]));
+        let r = parse_numa_records(&buf, true);
+        assert_eq!(r, vec![(0, 0, u64::MAX), (0, 1, 0b11), (1, 0, 0)]);
+    }
+
+    #[test]
+    fn registros_windows_10_solo_groupmask() {
+        // Windows 10: RelationNumaNode (1), GroupCount reservado (basura) → solo GroupMask.
+        let mut buf = record(1, 0, 0xABCD, &[(0, 0xFFF)]);
+        buf.extend(record(1, 1, 0, &[(0, 0)]));
+        let r = parse_numa_records(&buf, false);
+        assert_eq!(r, vec![(0, 0, 0xFFF), (1, 0, 0)]);
+    }
+
+    #[test]
+    fn registros_truncados_o_raros_no_rompen() {
+        assert!(parse_numa_records(&[], true).is_empty());
+        assert!(parse_numa_records(&[1, 0, 0], true).is_empty());
+        // Size 0 → se corta en vez de quedar en un bucle infinito.
+        let mut r = record(6, 0, 1, &[(0, 1)]);
+        r[4..8].copy_from_slice(&0u32.to_le_bytes());
+        assert!(parse_numa_records(&r, true).len() <= 1);
+        // GroupCount mayor que lo que entra en el registro → solo lo que entra.
+        let r = record(6, 0, 40, &[(0, 1)]);
+        assert_eq!(parse_numa_records(&r, true), vec![(0, 0, 1)]);
+        // Otros tipos de registro (caché = 2) se ignoran.
+        let r = record(2, 0, 1, &[(0, 1)]);
+        assert!(parse_numa_records(&r, true).is_empty());
+    }
 
     #[test]
     fn nodo_de_solo_memoria_aparece() {
