@@ -1,0 +1,117 @@
+# NUMA Monitor
+
+**Live NUMA nodes, RAM and CPU per node, for Windows and Linux.**
+And a clear answer to *"is the NUMA option in my BIOS actually working?"*.
+
+[Versión en español](README.md)
+
+![Summary](docs/screenshots/summary-en.png)
+
+> Screenshots use demo mode (`--demo`), which simulates a PC with mixed 32 + 16 GB RAM.
+
+## Why it exists
+
+I had a PC with a Ryzen 5 7600 and mixed RAM: one 32 GB module and one 16 GB module. AMD boards have a BIOS
+option, **"Mixed DIMM config extended NUMA domain"**, that splits memory into two zones:
+
+- **Node 0:** the fast, dual-channel zone, with all the cores.
+- **Node 1:** the single-channel zone, **memory only, no cores**.
+
+The problem: Task Manager and the Coreinfo GUI **do not show nodes without cores**, so there was no visual way
+to check whether the option worked. NUMA Monitor reads the data straight from the operating system, so it shows
+every node, including memory-only ones.
+
+It also works for any NUMA machine: multi-socket servers, Threadripper/EPYC with NPS, Intel with SNC, etc.
+
+## What it shows
+
+- **Verdict:** whether NUMA is active and what kind of setup it is, in plain language.
+- **RAM per node:** total, in use, cache, free and modified.
+- **CPU per node:** which threads belong to each node and how busy each one is.
+- **History:** RAM and CPU per node over the last 2, 5 or 10 minutes.
+- **Topology:** a diagram of the nodes and, on Linux, the NUMA distance matrix.
+- **NUMA statistics (Linux only):** how much memory is served from the local node and how much from another.
+- **Copy report:** a Markdown summary ready to paste in a forum or issue.
+- **Record CSV:** saves everything every second, to compare setups.
+- **Always on top**, to keep it on a second monitor while gaming or working.
+- **Spanish and English** interface, dark and light themes.
+
+No administrator or root rights needed, nothing to install.
+
+![Topology](docs/screenshots/topology-en.png)
+
+## Download
+
+Get the latest version from [Releases](../../releases/latest):
+
+- **Windows 10/11 (x64):** `numa-monitor-vX.Y.Z-windows-x64.zip`
+- **Linux (x64):** `numa-monitor-vX.Y.Z-linux-x64.tar.gz`
+
+`SHA256SUMS.txt` has the checksums of every file.
+
+### Windows
+
+1. Unzip and open `numa-monitor.exe`.
+2. The executable is not code-signed, so the first time Windows SmartScreen may warn you.
+   Click **More info → Run anyway**.
+
+### Linux
+
+```bash
+tar xzf numa-monitor-v*-linux-x64.tar.gz
+cd numa-monitor-v*-linux-x64
+chmod +x numa-monitor
+./numa-monitor
+```
+
+It needs the usual desktop graphics libraries: `libxkbcommon` and OpenGL (Wayland or X11), present on any
+desktop distro.
+
+## Reading the data
+
+- **In use:** memory taken by programs and the system.
+- **Cache:** files the system keeps in RAM to open them faster. It is freed automatically when a program needs
+  it, so it counts as available. On Windows this is the *standby* list.
+- **Free:** unused memory.
+- **Modified:** data that still has to be written to disk.
+- **Available:** free + cache, what a program can use right away.
+- **Threads:** each square is a CPU thread, colored by usage (gray = idle, red = maxed out).
+- **NUMA distances (Linux):** 10 is access to the node's own memory; the higher, the slower.
+
+| Verdict | Meaning |
+|---|---|
+| NUMA active: node X is memory-only | Typical of mixed RAM with the BIOS option enabled. It works. |
+| NUMA active: N nodes with CPU and memory | Servers, Threadripper/EPYC with NPS, Intel with SNC. |
+| The system sees a single node | NUMA is disabled or not supported. See the [BIOS guide](docs/bios-guide.md). |
+
+## Comparing NUMA on and off
+
+1. With the option **Enabled**, open NUMA Monitor, press **Record CSV** and game or work for a while.
+2. Set the option to **Disabled** in the BIOS and do the same.
+3. CSV files are saved in `Documents/NumaMonitor`, one per session.
+
+## Command line
+
+```bash
+numa-monitor --report          # text report
+numa-monitor --report --json   # same, as JSON
+numa-monitor --demo            # simulated data: mixed (default), single, server
+numa-monitor --help
+```
+
+## Building from source
+
+You need stable [Rust](https://rustup.rs).
+
+```bash
+git clone https://github.com/OWNER/numa-monitor
+cd numa-monitor
+cargo run --release            # or: cargo run --release -- --demo
+cargo test
+```
+
+On Debian/Ubuntu you also need `libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev`.
+
+## License
+
+[MIT](LICENSE) © 2026 Braian Wolkowyski
