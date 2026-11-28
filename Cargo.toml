@@ -1,0 +1,43 @@
+[package]
+name = "numa-monitor"
+version = "0.9.0"
+edition = "2021"
+description = "Monitor NUMA: nodos NUMA, RAM y CPU por nodo en vivo, para Windows y Linux"
+license = "MIT"
+authors = ["Braian Wolkowyski"]
+readme = "README.md"
+repository = "https://github.com/OWNER/numa-monitor"
+keywords = ["numa", "memory", "monitor", "ram", "cpu"]
+categories = ["command-line-utilities", "visualization"]
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = { version = "0.4.45", features = ["serde"] }
+csv = "1.4.0"
+dirs = "6"
+eframe = { version = "0.37.0", features = ["persistence"] }
+egui_plot = "0.38.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sys-locale = "0.3.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Kernel",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_Console",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
