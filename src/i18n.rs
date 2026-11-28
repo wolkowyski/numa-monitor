@@ -136,6 +136,18 @@ texts! {
     ns_local_help,
     start_error_hint,
     unknown,
+    live_all_fast,
+    live_mem_only_in_use,
+    live_cpu_full,
+    live_spilling,
+    live_spilling_detail,
+    live_mixed_numa_off,
+    live_mixed_numa_off_detail,
+    live_even,
+    live_one_channel,
+    live_busiest,
+    live_desc_single_channel,
+    live_desc_memory_only,
 }
 
 pub const ES: Texts = Texts {
@@ -241,6 +253,18 @@ Opciones:
     ns_local_help: "Parte de la memoria de este nodo que usan procesos del propio nodo.",
     start_error_hint: "Si estás en una máquina virtual o por escritorio remoto, puede faltar aceleración gráfica. El reporte por consola funciona igual: numa-monitor --report",
     unknown: "Desconocido",
+    live_all_fast: "Ahora: todo entra en la RAM rápida (nodo {cpu_node} al {pct}). El nodo {mem_node} tiene {used} en uso.",
+    live_mem_only_in_use: "Ahora: nodo {cpu_node} al {pct}. El nodo {mem_node}, {mem_desc}, tiene {used} en uso.",
+    live_cpu_full: "Ahora: el nodo {cpu_node} está casi lleno ({pct}), pero todavía no usa el nodo {mem_node}.",
+    live_spilling: "Ahora: el nodo {cpu_node} está casi lleno ({pct}) y los programas ya usan {used} del nodo {mem_node}, {mem_desc}.",
+    live_spilling_detail: "El sistema usa primero la memoria del nodo {cpu_node} y pasa al nodo {mem_node} cuando se llena. Es normal con muchos programas abiertos; si pasa mientras jugás, cerrá lo que no uses.",
+    live_mixed_numa_off: "Tenés RAM mezclada ({small} + {large}) y NUMA desactivado: {dual} corren en doble canal y {single} en un solo canal.",
+    live_mixed_numa_off_detail: "Algunas placas permiten separar la parte de un solo canal como un nodo NUMA aparte, para que el sistema use primero la rápida. En placas AMD AM5 la opción se llama \"Mixed DIMM config extended NUMA domain\".",
+    live_even: "Tu RAM es pareja: toda corre en doble canal y no hace falta NUMA.",
+    live_one_channel: "Toda la RAM está en un solo canal. Con un módulo en cada canal rendiría más.",
+    live_busiest: "Ahora: el nodo más cargado es el {node} ({pct}).",
+    live_desc_single_channel: "de un solo canal",
+    live_desc_memory_only: "de solo memoria",
 };
 
 pub const EN: Texts = Texts {
@@ -346,6 +370,18 @@ Options:
     ns_local_help: "Share of this node's memory used by processes on the same node.",
     start_error_hint: "On a virtual machine or over remote desktop, graphics acceleration may be missing. The console report still works: numa-monitor --report",
     unknown: "Unknown",
+    live_all_fast: "Now: everything fits in the fast RAM (node {cpu_node} at {pct}). Node {mem_node} has {used} in use.",
+    live_mem_only_in_use: "Now: node {cpu_node} at {pct}. Node {mem_node}, {mem_desc}, has {used} in use.",
+    live_cpu_full: "Now: node {cpu_node} is almost full ({pct}), but node {mem_node} is not in use yet.",
+    live_spilling: "Now: node {cpu_node} is almost full ({pct}) and programs already use {used} of node {mem_node}, {mem_desc}.",
+    live_spilling_detail: "The system uses the memory of node {cpu_node} first and moves to node {mem_node} when it fills up. This is normal with many programs open; if it happens while gaming, close what you are not using.",
+    live_mixed_numa_off: "You have mixed RAM ({small} + {large}) and NUMA disabled: {dual} runs in dual channel and {single} in single channel.",
+    live_mixed_numa_off_detail: "Some boards can split the single-channel part off as a separate NUMA node, so the system uses the fast part first. On AMD AM5 boards the option is called \"Mixed DIMM config extended NUMA domain\".",
+    live_even: "Your RAM is balanced: all of it runs in dual channel and NUMA is not needed.",
+    live_one_channel: "All the RAM is on a single channel. With one module in each channel it would perform better.",
+    live_busiest: "Now: the busiest node is {node} ({pct}).",
+    live_desc_single_channel: "the single-channel part",
+    live_desc_memory_only: "which is memory-only",
 };
 
 pub fn texts(lang: Lang) -> &'static Texts {

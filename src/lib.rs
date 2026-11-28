@@ -4,6 +4,7 @@ pub mod channels;
 pub mod cli;
 pub mod cpu;
 pub mod csv_log;
+pub mod diagnose;
 pub mod history;
 pub mod i18n;
 pub mod model;
