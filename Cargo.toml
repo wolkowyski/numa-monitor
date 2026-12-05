@@ -1,6 +1,6 @@
 [package]
 name = "numa-monitor"
-version = "1.1.1"
+version = "1.1.2"
 edition = "2021"
 description = "Monitor NUMA: nodos NUMA, RAM y CPU por nodo en vivo, para Windows y Linux"
 license = "MIT"
@@ -15,7 +15,7 @@ anyhow = "1.0.105"
 chrono = { version = "0.4.45", features = ["serde"] }
 csv = "1.4.0"
 dirs = "7"
-eframe = { version = "0.37.0", default-features = false, features = [
+eframe = { version = "0.38.0", default-features = false, features = [
     "accesskit",
     "clipboard",
     "default_fonts",
@@ -25,7 +25,7 @@ eframe = { version = "0.37.0", default-features = false, features = [
     "wayland",
     "x11",
 ] }
-egui_plot = "0.38.0"
+egui_plot = "0.39.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sys-locale = "0.3.2"
@@ -33,7 +33,7 @@ sys-locale = "0.3.2"
 [target.'cfg(windows)'.dependencies]
 # En Windows también se incluye wgpu (DirectX 12): si OpenGL no alcanza (máquinas
 # virtuales, escritorio remoto), la app se relanza con ese renderizador.
-eframe = { version = "0.37.0", default-features = false, features = ["wgpu"] }
+eframe = { version = "0.38.0", default-features = false, features = ["wgpu"] }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_System_Kernel",

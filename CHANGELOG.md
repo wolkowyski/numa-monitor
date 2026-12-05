@@ -3,6 +3,13 @@
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [versionado semántico](https://semver.org/lang/es/).
 
+## [1.1.2] - 2026-12-05
+
+### Cambiado
+
+- Interfaz sobre eframe/egui 0.38 y egui_plot 0.39 (se actualizan juntas porque egui_plot depende de esa
+  versión de egui); en Windows, crate `windows` 0.101; `dirs` 7.
+
 ## [1.1.1] - 2026-12-05
 
 ### Cambiado
