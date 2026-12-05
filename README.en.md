@@ -1,5 +1,10 @@
 # NUMA Monitor
 
+[![CI](https://github.com/wolkowyski/numa-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/wolkowyski/numa-monitor/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wolkowyski/numa-monitor)](https://github.com/wolkowyski/numa-monitor/releases/latest)
+[![Rust](https://img.shields.io/badge/Rust-egui-B7410E?logo=rust&logoColor=white)](https://github.com/emilk/egui)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **Live NUMA nodes, RAM and CPU per node, for Windows and Linux.**
 And a clear answer to *"is the NUMA option in my BIOS actually working?"*.
 
@@ -93,6 +98,8 @@ desktop distro.
 - **Modules on Linux:** the system only lets root read the module table. If the Memory tab asks for it,
   `sudo numa-monitor --report` shows them in the terminal (no need to open the window with sudo).
 
+### What the verdict means
+
 | Verdict | Meaning |
 |---|---|
 | NUMA active: node X is memory-only | Typical of mixed RAM with the BIOS option enabled. It works. |
@@ -103,7 +110,9 @@ desktop distro.
 
 1. With the option **Enabled**, open NUMA Monitor, press **Record CSV** and game or work for a while.
 2. Set the option to **Disabled** in the BIOS and do the same.
-3. CSV files are saved in `Documents/NumaMonitor`, one per session.
+3. CSV files are saved in `Documents/NumaMonitor`, one per session. Open them with LibreOffice, Python or Excel.
+
+The CSV files use a comma separator and a decimal point.
 
 ## Command line
 
@@ -127,6 +136,44 @@ cargo test
 ```
 
 On Debian/Ubuntu you also need `libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev`.
+
+### How it is built
+
+```mermaid
+flowchart LR
+    subgraph OS["Operating system"]
+        W["Windows<br/>topology API, NUMA Node Memory<br/>counters, SMBIOS"]
+        L["Linux<br/>/sys/devices/system/node<br/>/proc, DMI table"]
+    end
+    W --> P["NumaProvider<br/>(Windows · Linux · demo)"]
+    L --> P
+    P --> S["Sampler thread<br/>one read per interval"]
+    S --> ST["Shared state<br/>sample + history"]
+    S --> CSV["CSV recording"]
+    ST --> V["Verdict, live diagnosis<br/>and channel split"]
+    V --> UI["egui window"]
+    V --> R["--report / --json"]
+```
+
+The UI never waits for the system: the sampler thread reads the data and the window only draws the latest state. Each operating system is an implementation of `NumaProvider`, and demo mode is another one, so the UI and the verdict are tested without NUMA hardware.
+
+- **Rust + [egui](https://github.com/emilk/egui):** one codebase for both systems and a small executable.
+- **Windows:** topology with `GetLogicalProcessorInformationEx` and `GetNumaHighestNodeNumber`, memory per node
+  with the `NUMA Node Memory` performance counters (requested by their English name, so they work on Windows in
+  any language) and per-thread usage with `NtQuerySystemInformationEx`.
+- **Linux:** it only reads files from `/sys/devices/system/node` and `/proc`.
+- **Demo:** simulated data to test the UI without NUMA hardware.
+
+The design documents (in Spanish) are in [`docs/diseno`](docs/diseno) and the manual test checklist in
+[`docs/testing.md`](docs/testing.md).
+
+## Limitations
+
+- **Tested on real hardware:** one machine (Ryzen 5 7600, 32 + 16 GB RAM) with Windows 11 25H2 and CachyOS. Servers with several CPU nodes are tested with demo mode and with copies of `/sys` in the tests, not on a real machine. The full list is in [`docs/testing.md`](docs/testing.md) (in Spanish).
+- **Channel split on AMD only:** it reads the `P0 CHANNEL A` format of AMD boards, confirmed with a real table. On other boards you see the modules but not the split, to avoid a false recommendation.
+- **Linux:** the module table needs root, and NUMA statistics only exist on Linux.
+- **No macOS or ARM:** there are executables for Windows x64 and Linux x64.
+- **Not code-signed:** that is why Windows SmartScreen warns the first time.
 
 ## License
 

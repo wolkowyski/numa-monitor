@@ -3,6 +3,17 @@
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [versionado semántico](https://semver.org/lang/es/).
 
+## [1.1.1] - 2026-12-05
+
+### Cambiado
+
+- Dependencias actualizadas dentro de sus versiones compatibles.
+- CI y releases con las versiones actuales de las actions; Dependabot propone las actualizaciones de crates y
+  de actions.
+- README con diagrama de arquitectura y sección de límites; la versión en inglés suma la tabla del veredicto y
+  cómo está hecho.
+- Los documentos de diseño pasan a `docs/diseno`.
+
 ## [1.1.0] - 2026-11-28
 
 ### Agregado

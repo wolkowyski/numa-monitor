@@ -15,7 +15,7 @@ jobs:
     # El tag tiene que coincidir con la versión de Cargo.toml y tener su entrada en CHANGELOG.md.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           tag="${GITHUB_REF_NAME#v}"
           cargo_version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
@@ -32,7 +32,7 @@ jobs:
     needs: check-version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
@@ -44,7 +44,7 @@ jobs:
           New-Item -ItemType Directory -Path $name | Out-Null
           Copy-Item target/release/numa-monitor.exe, README.md, README.en.md, LICENSE -Destination $name
           Compress-Archive -Path $name -DestinationPath "$name.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: numa-monitor-*-windows-x64.zip
@@ -54,7 +54,7 @@ jobs:
     needs: check-version
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Dependencias de sistema
@@ -70,7 +70,7 @@ jobs:
           cp target/release/numa-monitor README.md README.en.md LICENSE "$name/"
           chmod +x "$name/numa-monitor"
           tar czf "$name.tar.gz" "$name"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: numa-monitor-*-linux-x64.tar.gz
@@ -79,8 +79,8 @@ jobs:
     needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
       - name: Sumas SHA-256
@@ -95,7 +95,7 @@ jobs:
           ' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Versión $version" > notes.md
           cat notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           body_path: notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
