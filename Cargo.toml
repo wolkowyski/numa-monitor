@@ -34,7 +34,7 @@ sys-locale = "0.3.2"
 # En Windows también se incluye wgpu (DirectX 12): si OpenGL no alcanza (máquinas
 # virtuales, escritorio remoto), la app se relanza con ese renderizador.
 eframe = { version = "0.37.0", default-features = false, features = ["wgpu"] }
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_System_Kernel",
     "Win32_System_Threading",
