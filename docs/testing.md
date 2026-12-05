@@ -13,6 +13,7 @@ Marcá cada punto y anotá cualquier diferencia.
 | 0.9.0 | El mismo equipo con NUMA en Disabled | Veredicto "un solo nodo", correcto. |
 | 0.9.0 | CachyOS, el mismo equipo | Funciona. |
 | 1.1.0 | Windows 11 25H2, el mismo equipo | Línea "Ahora" y pestaña Memoria correctas: 4 slots (2 vacíos), reparto de 32 GB en doble canal y 16 GB en un solo canal. |
+| 1.1.1 | Windows 11 25H2, el mismo equipo, NUMA en Enabled | `--report` coincide con `Get-Counter` (32 405 y 16 351 MB por nodo) y con `Win32_PhysicalMemory` (16 + 32 GB a 6400 MT/s). La ventana abre en modo demo. |
 
 Falta probar: Windows 10 (build 19045 o anterior), equipos con varios nodos con CPU (servidores, Threadripper/EPYC),
 la pestaña Memoria en Linux y placas Intel (su formato de canal todavía no se interpreta).

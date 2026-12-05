@@ -1,5 +1,10 @@
 # Monitor NUMA
 
+[![CI](https://github.com/wolkowyski/numa-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/wolkowyski/numa-monitor/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wolkowyski/numa-monitor)](https://github.com/wolkowyski/numa-monitor/releases/latest)
+[![Rust](https://img.shields.io/badge/Rust-egui-B7410E?logo=rust&logoColor=white)](https://github.com/emilk/egui)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **Nodos NUMA, la RAM y el CPU de cada nodo en vivo, para Windows y Linux.**
 Y una respuesta clara a la pregunta *"¿la opción NUMA de mi BIOS está funcionando?"*.
 
@@ -143,6 +148,24 @@ En Linux, para compilar también hacen falta los paquetes de desarrollo de la pa
 
 ### Cómo está hecho
 
+```mermaid
+flowchart LR
+    subgraph OS["Sistema operativo"]
+        W["Windows<br/>API de topología, contadores<br/>NUMA Node Memory, SMBIOS"]
+        L["Linux<br/>/sys/devices/system/node<br/>/proc, tabla DMI"]
+    end
+    W --> P["NumaProvider<br/>(Windows · Linux · demo)"]
+    L --> P
+    P --> S["Hilo de muestreo<br/>una lectura por intervalo"]
+    S --> ST["Estado compartido<br/>muestra + historial"]
+    S --> CSV["Grabación CSV"]
+    ST --> V["Veredicto, diagnóstico en vivo<br/>y reparto de canales"]
+    V --> UI["Ventana egui"]
+    V --> R["--report / --json"]
+```
+
+La interfaz nunca espera al sistema: el hilo de muestreo lee los datos y la ventana solo dibuja el último estado. Cada sistema operativo es una implementación de `NumaProvider`, y el modo demo es otra, así que la interfaz y el veredicto se prueban sin hardware NUMA.
+
 - **Rust + [egui](https://github.com/emilk/egui):** un solo código para los dos sistemas y un ejecutable chico.
 - **Windows:** topología con `GetLogicalProcessorInformationEx` y `GetNumaHighestNodeNumber`, memoria por nodo
   con los contadores de rendimiento `NUMA Node Memory` (pedidos por su nombre en inglés, así que funcionan en
@@ -150,8 +173,16 @@ En Linux, para compilar también hacen falta los paquetes de desarrollo de la pa
 - **Linux:** solo lee archivos de `/sys/devices/system/node` y `/proc`.
 - **Demo:** datos simulados para probar la interfaz sin hardware NUMA.
 
-El diseño completo está en [`docs/superpowers/specs`](docs/superpowers/specs) y la lista de pruebas manuales en
+El diseño completo está en [`docs/diseno`](docs/diseno) y la lista de pruebas manuales en
 [`docs/testing.md`](docs/testing.md).
+
+## Límites
+
+- **Probado en hardware real:** un solo equipo (Ryzen 5 7600, RAM de 32 + 16 GB) con Windows 11 25H2 y CachyOS. Los servidores con varios nodos con CPU se prueban con el modo demo y con copias de `/sys` en los tests, no con un equipo real. La lista completa está en [`docs/testing.md`](docs/testing.md).
+- **Reparto de canales solo en AMD:** se interpreta el formato `P0 CHANNEL A` de las placas AMD, confirmado con una tabla real. En otras placas se ven los módulos, pero no el reparto, para no recomendar algo falso.
+- **Linux:** la tabla de módulos necesita root, y las estadísticas NUMA solo existen en Linux.
+- **Sin macOS ni ARM:** hay ejecutables para Windows x64 y Linux x64.
+- **Sin firma digital:** por eso Windows SmartScreen avisa la primera vez.
 
 ## Licencia
 
