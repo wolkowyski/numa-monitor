@@ -1,12 +1,12 @@
-//! Argumentos de línea de comandos y modo `--report`.
+//! Command line arguments and the `--report` mode.
 
 use crate::i18n::{detect_lang, texts};
 use crate::provider::create_provider;
 use crate::provider::demo::DemoProfile;
 use crate::report;
 
-/// Cómo dibuja la ventana: OpenGL (liviano, por defecto) o wgpu (DirectX 12 en Windows,
-/// funciona también en máquinas virtuales y escritorio remoto sin OpenGL 2).
+/// What draws the window: OpenGL (light, the default) or wgpu (DirectX 12 on Windows,
+/// which also works in virtual machines and remote desktop without OpenGL 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Renderer {
     #[default]
@@ -28,7 +28,7 @@ pub enum Command {
     Help,
 }
 
-/// `args` sin el nombre del programa.
+/// `args` without the program name.
 pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut report = false;
     let mut json = false;
@@ -61,8 +61,8 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
     })
 }
 
-/// Si la ventana no abrió con OpenGL, los argumentos para relanzar la app con wgpu.
-/// `None` si ya se intentó con wgpu (para no relanzar en bucle) o si no era la ventana.
+/// If the window did not open with OpenGL, the arguments to launch it again with wgpu.
+/// `None` if wgpu was already tried (no endless relaunch) or if it was not the window.
 pub fn fallback_args(args: &[String]) -> Option<Vec<String>> {
     match parse_args(args) {
         Ok(Command::Gui {
@@ -81,13 +81,13 @@ pub fn fallback_args(args: &[String]) -> Option<Vec<String>> {
     }
 }
 
-/// Imprime el reporte y devuelve el código de salida.
+/// Prints the report and returns the exit code.
 pub fn run_report(json: bool, demo: Option<DemoProfile>) -> i32 {
     let lang = detect_lang();
     let result = (|| -> anyhow::Result<String> {
         let mut p = create_provider(demo)?;
         let t = p.topology()?;
-        // Dos muestras separadas para poder calcular el uso de CPU.
+        // Two samples apart, to be able to work out the CPU use.
         p.sample()?;
         std::thread::sleep(std::time::Duration::from_millis(500));
         let s = p.sample()?;
@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn sin_argumentos_abre_la_ventana() {
+    fn no_arguments_open_the_window() {
         assert_eq!(
             p(&[]),
             Ok(Command::Gui {
@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn formas_validas() {
+    fn valid_forms() {
         assert_eq!(
             p(&["--report"]),
             Ok(Command::Report {
@@ -179,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn formas_invalidas() {
+    fn invalid_forms() {
         assert!(p(&["--demo=xx"]).is_err());
         assert!(p(&["--nada"]).is_err());
         assert!(
@@ -189,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn elegir_renderizador() {
+    fn choosing_a_renderer() {
         assert_eq!(
             p(&[]),
             Ok(Command::Gui {
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn relanzar_con_wgpu_una_sola_vez() {
+    fn relaunches_with_wgpu_only_once() {
         assert_eq!(fallback_args(&v(&[])), Some(v(&["--renderer=wgpu"])));
         assert_eq!(
             fallback_args(&v(&["--demo=server"])),
@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn reporte_demo_sale_bien() {
+    fn demo_report_works() {
         assert_eq!(run_report(false, Some(DemoProfile::Mixed)), 0);
         assert_eq!(run_report(true, Some(DemoProfile::Server)), 0);
     }

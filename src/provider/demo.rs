@@ -1,6 +1,6 @@
-//! Proveedor simulado (`--demo`): sirve para probar la interfaz sin hardware NUMA,
-//! sacar capturas y testear. Los valores se mueven suave (random walk) y son
-//! reproducibles con la misma semilla.
+//! Simulated provider (`--demo`): to try the interface without NUMA hardware, take
+//! screenshots and test. Values drift smoothly (random walk) and repeat with the
+//! same seed.
 
 use crate::model::{
     CpuSample, MemoryInfo, MemoryModule, MemorySource, Node, NodeMem, NodeSample, NumaStat, Sample,
@@ -10,11 +10,11 @@ use crate::provider::NumaProvider;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DemoProfile {
-    /// PC con RAM mezclada (32 + 16 GB): nodo 1 de solo memoria.
+    /// PC with mixed RAM (32 + 16 GB): node 1 is memory-only.
     Mixed,
-    /// Sin NUMA: un solo nodo.
+    /// No NUMA: a single node.
     Single,
-    /// Servidor de 4 nodos con CPUs.
+    /// Server with 4 nodes, all with CPUs.
     Server,
 }
 
@@ -31,7 +31,7 @@ impl DemoProfile {
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// PRNG xorshift64*: suficiente para datos de demo, sin dependencias.
+/// xorshift64* generator: enough for demo data, no dependency needed.
 struct Rng(u64);
 
 impl Rng {
@@ -39,7 +39,7 @@ impl Rng {
         Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
     }
 
-    /// Número en [0, 1).
+    /// Number in [0, 1).
     fn next_f64(&mut self) -> f64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
@@ -48,7 +48,7 @@ impl Rng {
     }
 }
 
-/// Valor que camina al azar dentro de [lo, hi], rebotando en los bordes.
+/// Value that wanders inside [lo, hi] and bounces off the edges.
 struct Walk {
     v: f64,
     lo: f64,
@@ -73,7 +73,7 @@ impl Walk {
         if self.v > self.hi {
             self.v = 2.0 * self.hi - self.v;
         }
-        // Margen chico para no tocar los bordes por redondeo.
+        // Small margin so rounding never touches the edges.
         let m = span * 0.001;
         self.v = self.v.clamp(self.lo + m, self.hi - m);
         self.v
@@ -86,7 +86,7 @@ struct NodeSpec {
     mem: Walk,
 }
 
-/// Un módulo DDR5 de demo; `gib == 0` es un slot vacío.
+/// A DDR5 demo module; `gib == 0` is an empty slot.
 fn demo_module(bank: &str, slot: &str, gib: u64) -> MemoryModule {
     let installed = gib > 0;
     MemoryModule {
@@ -102,7 +102,7 @@ fn demo_module(bank: &str, slot: &str, gib: u64) -> MemoryModule {
     }
 }
 
-/// Módulos coherentes con los nodos de cada perfil.
+/// Modules that agree with the nodes of each profile.
 fn demo_memory(profile: DemoProfile) -> MemoryInfo {
     let modules = match profile {
         DemoProfile::Mixed => vec![
@@ -136,7 +136,7 @@ pub struct DemoProvider {
 impl DemoProvider {
     pub fn new(profile: DemoProfile, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
-        // (CPUs, GiB, uso de RAM mínimo y máximo en %)
+        // (CPUs, GiB, lowest and highest use of RAM in %)
         let layout: Vec<(Vec<u32>, u64, f64, f64)> = match profile {
             DemoProfile::Mixed => {
                 vec![((0..12).collect(), 32, 55.0, 75.0), (vec![], 16, 2.0, 10.0)]
@@ -282,7 +282,7 @@ mod tests {
     const GIB: u64 = 1024 * 1024 * 1024;
 
     #[test]
-    fn demo_trae_modulos() {
+    fn demo_has_modules() {
         let installed = |profile| {
             let t = DemoProvider::new(profile, 1).topology().unwrap();
             let sizes: Vec<u64> = t.memory.installed().iter().filter_map(|m| m.size).collect();
@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(mixed.iter().sum::<u64>(), 48 * GIB);
         assert_eq!(installed(DemoProfile::Single), vec![16 * GIB, 16 * GIB]);
         assert_eq!(installed(DemoProfile::Server).len(), 8);
-        // Los módulos tienen que coincidir con la RAM de los nodos.
+        // The modules have to add up to the RAM of the nodes.
         for profile in [DemoProfile::Mixed, DemoProfile::Single, DemoProfile::Server] {
             let mut p = DemoProvider::new(profile, 1);
             let total: u64 = p
@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn misma_semilla_mismas_muestras() {
+    fn same_seed_same_samples() {
         let mut a = DemoProvider::new(DemoProfile::Mixed, 42);
         let mut b = DemoProvider::new(DemoProfile::Mixed, 42);
         for _ in 0..5 {
@@ -328,18 +328,18 @@ mod tests {
     }
 
     #[test]
-    fn mixed_topologia_del_autor() {
+    fn mixed_topology() {
         let t = DemoProvider::new(DemoProfile::Mixed, 1).topology().unwrap();
         assert_eq!(t.nodes.len(), 2);
         assert_eq!(t.nodes[0].cpus, (0..12).collect::<Vec<_>>());
         assert!(t.nodes[1].cpus.is_empty() && t.nodes[1].has_memory);
         assert_eq!(t.cpu_model, "AMD Ryzen 5 7600 6-Core Processor");
-        // Texto neutral: no depende del idioma de la interfaz.
+        // Neutral text: it does not depend on the language of the interface.
         assert_eq!(t.os, "Demo");
     }
 
     #[test]
-    fn mixed_respeta_rangos() {
+    fn mixed_stays_in_range() {
         let mut p = DemoProvider::new(DemoProfile::Mixed, 7);
         for _ in 0..200 {
             let s = p.sample().unwrap();
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn single_y_server() {
+    fn single_and_server() {
         let t = DemoProvider::new(DemoProfile::Single, 1)
             .topology()
             .unwrap();
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn perfiles_por_nombre() {
+    fn profiles_by_name() {
         assert_eq!(DemoProfile::parse("server"), Some(DemoProfile::Server));
         assert_eq!(DemoProfile::parse("MIXED"), Some(DemoProfile::Mixed));
         assert_eq!(DemoProfile::parse("single"), Some(DemoProfile::Single));

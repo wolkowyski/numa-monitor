@@ -1,4 +1,4 @@
-//! Test de humo del proveedor real de Windows (corre en el runner de CI y en cualquier PC con Windows).
+//! Smoke test of the real Windows provider (runs on the CI runner and on any Windows PC).
 #![cfg(windows)]
 
 use numa_monitor::model::{MemoryInfo, MemorySource};
@@ -13,7 +13,7 @@ fn windows_real_smoke() {
     let t = p.topology().unwrap();
     println!("{t:#?}");
     assert!(!t.nodes.is_empty());
-    // Los hilos repartidos entre nodos tienen que ser todos los que Windows tiene activos.
+    // The threads spread over the nodes have to be all the ones Windows has active.
     let cpus: usize = t.nodes.iter().map(|n| n.cpus.len()).sum();
     let active = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
     assert_eq!(cpus as u32, active, "hilos por nodo vs. activos");
@@ -41,8 +41,8 @@ fn windows_real_smoke() {
         ms.ullTotalPhys
     );
 
-    // Módulos de RAM desde SMBIOS: la suma de los instalados es la RAM física
-    // (Windows reserva un poco, por eso el margen).
+    // RAM modules from SMBIOS: the installed ones add up to the physical RAM
+    // (Windows keeps a little, hence the margin).
     let MemoryInfo::Known { modules, source } = &t.memory else {
         panic!("sin módulos de RAM: {:?}", t.memory);
     };

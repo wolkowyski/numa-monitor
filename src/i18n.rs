@@ -1,7 +1,7 @@
-//! Textos de la app en español e inglés.
+//! The texts of the app, in Spanish and English.
 //!
-//! `Texts` se arma con una macro para que el compilador exija cada texto en los
-//! dos idiomas y para poder recorrerlos todos en los tests.
+//! A macro builds `Texts`, so the compiler demands every text in both languages
+//! and the tests can walk through all of them.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +11,7 @@ pub enum Lang {
     En,
 }
 
-/// Idioma a partir de un locale tipo `es-AR` o `en_US.UTF-8`.
+/// Language from a locale such as `es-AR` or `en_US.UTF-8`.
 pub fn lang_from_locale(locale: &str) -> Lang {
     if locale
         .get(..2)
@@ -23,7 +23,7 @@ pub fn lang_from_locale(locale: &str) -> Lang {
     }
 }
 
-/// Idioma del sistema: español si el locale empieza con `es`, si no inglés.
+/// Language of the system: Spanish if the locale starts with `es`, English otherwise.
 pub fn detect_lang() -> Lang {
     sys_locale::get_locale()
         .map(|l| lang_from_locale(&l))
@@ -37,7 +37,7 @@ macro_rules! texts {
         }
 
         impl Texts {
-            /// Todos los textos, para los tests.
+            /// Every text, for the tests.
             pub fn all(&self) -> Vec<(&'static str, &'static str)> {
                 vec![$((stringify!($field), self.$field),)*]
             }
@@ -483,7 +483,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn textos_completos() {
+    fn no_empty_texts() {
         for t in [&ES, &EN] {
             for (name, value) in t.all() {
                 assert!(!value.trim().is_empty(), "texto vacío: {name}");
@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn idioma_desde_locale() {
+    fn language_from_locale() {
         assert_eq!(lang_from_locale("es-AR"), Lang::Es);
         assert_eq!(lang_from_locale("es_ES.UTF-8"), Lang::Es);
         assert_eq!(lang_from_locale("ES"), Lang::Es);

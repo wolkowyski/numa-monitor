@@ -1,5 +1,5 @@
-//! Diagnóstico en vivo: una línea que explica qué está pasando ahora con los nodos
-//! y la RAM. Usa histéresis para no parpadear cuando un valor ronda un umbral.
+//! Live diagnosis: one line that says what is going on right now with the nodes and
+//! the RAM. Hysteresis keeps it from flickering when a value sits on a threshold.
 
 use serde::Serialize;
 
@@ -9,13 +9,13 @@ use crate::model::{Sample, Topology};
 use crate::report::fmt_gib;
 use crate::verdict::Level;
 
-/// El nodo con CPUs entra en "casi lleno" a este % de uso…
+/// The node with CPUs becomes "almost full" at this % of use…
 pub const FULL_ENTER_PCT: f32 = 90.0;
-/// …y sale cuando baja de este.
+/// …and stops being so below this one.
 pub const FULL_EXIT_PCT: f32 = 85.0;
-/// El nodo de solo memoria cuenta como "en uso" por encima de esto…
+/// The memory-only node counts as "in use" above this…
 pub const IN_USE_ENTER: u64 = 1 << 30;
-/// …y deja de contar debajo de esto.
+/// …and stops counting below this.
 pub const IN_USE_EXIT: u64 = 768 << 20;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -68,12 +68,12 @@ pub enum LiveKind {
 pub struct LiveLine {
     pub level: Level,
     pub kind: LiveKind,
-    /// El reparto de canales confirmó que el nodo de solo memoria es la parte de un solo canal.
+    /// The channel split confirmed that the memory-only node is the single-channel part.
     pub single_channel: bool,
 }
 
-/// La línea de mayor prioridad para la muestra actual y el estado para la próxima.
-/// Si faltan datos para decidir, no hay línea y el estado no cambia.
+/// The line with the highest priority for this sample, and the state for the next one.
+/// If data is missing there is no line and the state does not change.
 pub fn live(
     topo: &Topology,
     sample: &Sample,
@@ -109,7 +109,7 @@ pub fn live(
         topo.nodes.iter().partition(|n| !n.cpus.is_empty());
     let mem_nodes: Vec<_> = mem_nodes.into_iter().filter(|n| n.has_memory).collect();
 
-    // El nodo con CPUs más cargado; si a alguno le falta el dato, no se decide.
+    // The busiest node with CPUs; if one of them has no figure, nothing is decided.
     let Some(cpu_pcts) = cpu_nodes
         .iter()
         .map(|n| mem(n.id).and_then(|m| m.used_pct()).map(|p| (n.id, p)))
@@ -200,7 +200,7 @@ pub fn live(
     )
 }
 
-/// Titular y detalle opcional, en el idioma pedido.
+/// Headline and optional detail, in the given language.
 pub fn describe_live(line: &LiveLine, lang: Lang) -> (String, Option<String>) {
     let t = texts(lang);
     let pct = |p: f32| format!("{p:.0} %");
@@ -301,7 +301,7 @@ mod tests {
         (v * GIB as f64) as u64
     }
 
-    /// `nodes`: (id, CPUs, total GiB, en uso GiB; `None` = sin total).
+    /// `nodes`: (id, CPUs, total GiB, GiB in use; `None` = no total).
     fn build(nodes: &[(u32, u32, Option<f64>, f64)]) -> (Topology, Sample) {
         let mut next = 0;
         let mut tn = Vec::new();
@@ -343,7 +343,7 @@ mod tests {
         (t, s)
     }
 
-    /// PC con RAM mezclada: nodo 0 de 32 GiB con CPUs, nodo 1 de 16 GiB de solo memoria.
+    /// PC with mixed RAM: node 0 with 32 GiB and the CPUs, node 1 with 16 GiB and no CPUs.
     fn mixed(node0_pct: f64, node1_used_gib: f64) -> (Topology, Sample) {
         build(&[
             (0, 12, Some(32.0), 32.0 * node0_pct / 100.0),
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn todo_rapido() {
+    fn everything_fits() {
         let (t, s) = mixed(49.0, 0.4);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(matches!(
@@ -396,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn nodo1_en_uso_sin_lleno() {
+    fn node_1_in_use_without_pressure() {
         let (t, s) = mixed(49.0, 3.2);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(matches!(line.kind, LiveKind::MemOnlyInUse { .. }));
@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn lleno_sin_derrame() {
+    fn full_without_spilling() {
         let (t, s) = mixed(93.0, 0.4);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(matches!(line.kind, LiveKind::CpuNodeFull { .. }));
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn derrame() {
+    fn spilling() {
         let (t, s) = mixed(93.0, 3.2);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(matches!(line.kind, LiveKind::Spilling { .. }));
@@ -427,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn un_solo_canal_solo_si_esta_confirmado() {
+    fn single_channel_only_when_confirmed() {
         let (t, s) = mixed(93.0, 3.2);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(!line.single_channel);
@@ -439,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn histeresis_no_parpadea() {
+    fn hysteresis_does_not_flicker() {
         let layout = ChannelLayout::Unrecognized;
         let mut state = LiveState::default();
         for pct in [91.0, 89.0, 91.0, 89.0] {
@@ -466,14 +466,14 @@ mod tests {
         let (line, _) = run(&t, &s, &layout, state);
         assert!(matches!(line.kind, LiveKind::AllFast { .. }));
 
-        // Desde cero, 89 % y 0,9 GiB todavía no cuentan.
+        // From scratch, 89 % and 0.9 GiB do not count yet.
         let (t, s) = mixed(89.0, 0.9);
         let (line, _) = run(&t, &s, &layout, LiveState::default());
         assert!(matches!(line.kind, LiveKind::AllFast { .. }));
     }
 
     #[test]
-    fn numa_apagado_mezclada() {
+    fn mixed_ram_with_numa_off() {
         let (t, s) = build(&[(0, 12, Some(47.6), 20.0)]);
         let (line, _) = run(
             &t,
@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn un_nodo_segun_canales() {
+    fn one_node_by_channels() {
         let (t, s) = build(&[(0, 12, Some(32.0), 10.0)]);
         let even = run(&t, &s, &split(32 * GIB, 0, false), LiveState::default()).0;
         assert_eq!((even.kind, even.level), (LiveKind::EvenChannels, Level::Ok));
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn servidor() {
+    fn server() {
         let (t, s) = build(&[
             (0, 16, Some(64.0), 20.0),
             (1, 16, Some(64.0), 30.0),
@@ -541,7 +541,7 @@ mod tests {
     }
 
     #[test]
-    fn sin_totales_sin_linea() {
+    fn no_totals_no_line() {
         let (t, s) = build(&[(0, 12, None, 0.0), (1, 0, None, 0.0)]);
         let prev = LiveState {
             cpu_node_full: true,

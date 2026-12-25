@@ -1,4 +1,4 @@
-//! Proveedor de Linux: solo lee archivos de `/sys` y `/proc`, sin root.
+//! Linux provider: it only reads files from `/sys` and `/proc`, without root.
 
 pub mod parse;
 
@@ -29,7 +29,7 @@ impl LinuxProvider {
         Self::with_root(PathBuf::from("/"))
     }
 
-    /// Lee `<root>/sys/...` y `<root>/proc/...` (los tests apuntan a árboles falsos).
+    /// Reads `<root>/sys/...` and `<root>/proc/...` (the tests point to fake trees).
     pub fn with_root(root: PathBuf) -> Self {
         Self {
             root,
@@ -47,7 +47,7 @@ impl LinuxProvider {
         fs::read_to_string(&p).with_context(|| format!("no se pudo leer {}", p.display()))
     }
 
-    /// Módulos de RAM desde la tabla DMI cruda. Normalmente solo la puede leer root.
+    /// RAM modules from the raw DMI table. Usually only root can read it.
     fn memory_info(&self) -> MemoryInfo {
         let reason = match fs::read(self.path("sys/firmware/dmi/tables/DMI")) {
             Ok(table) => {
@@ -77,7 +77,7 @@ impl LinuxProvider {
         self.node_dir().is_dir()
     }
 
-    /// Ids de nodo en línea: archivo `online`, o los directorios `nodeN` si falta.
+    /// Online node ids: the `online` file, or the `nodeN` folders if it is missing.
     fn node_ids(&self) -> Result<Vec<u32>> {
         if let Ok(s) = self.read("sys/devices/system/node/online") {
             return parse::parse_list(&s);
@@ -105,7 +105,7 @@ impl LinuxProvider {
         Ok(s)
     }
 
-    /// Memoria del sistema entero, para kernels sin NUMA.
+    /// Memory of the whole system, for kernels without NUMA.
     fn proc_meminfo(&self) -> Result<NodeMem> {
         let text = self.read("proc/meminfo")?;
         let mut m = HashMap::new();

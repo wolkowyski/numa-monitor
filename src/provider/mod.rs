@@ -1,4 +1,4 @@
-//! Fuentes de datos: cada sistema operativo implementa [`NumaProvider`].
+//! Data sources: each operating system implements [`NumaProvider`].
 
 pub mod demo;
 pub mod linux;
@@ -7,14 +7,14 @@ pub mod win;
 use crate::model::{Sample, Topology};
 
 pub trait NumaProvider: Send {
-    /// Nodos, CPUs de cada nodo y datos fijos del equipo.
+    /// Nodes, the CPUs of each one and what does not change on this machine.
     fn topology(&self) -> anyhow::Result<Topology>;
-    /// Una medición. El uso de CPU y las tasas salen del delta con la muestra anterior,
-    /// así que en la primera llamada valen `None`.
+    /// One reading. CPU use and rates come from the difference with the previous one,
+    /// so the first call gives `None`.
     fn sample(&mut self) -> anyhow::Result<Sample>;
 }
 
-/// El proveedor del sistema operativo actual, o el demo si se pidió.
+/// The provider of this operating system, or the demo if it was asked for.
 pub fn create_provider(demo: Option<demo::DemoProfile>) -> anyhow::Result<Box<dyn NumaProvider>> {
     if let Some(profile) = demo {
         return Ok(Box::new(demo::DemoProvider::new(profile, seed())));

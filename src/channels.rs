@@ -1,8 +1,8 @@
-//! Reparto de la RAM entre doble canal y un solo canal, a partir de los módulos.
+//! How much RAM runs in dual channel and how much in single channel, from the modules.
 //!
-//! Solo se interpreta el formato de canal de AMD (`"P0 CHANNEL A"`), que está
-//! confirmado con una tabla real. Cualquier otro formato no da reparto: adivinar
-//! el canal podría terminar en una recomendación falsa.
+//! Only the AMD channel format is understood (`"P0 CHANNEL A"`), because it was
+//! confirmed with a real table. Any other gives no split: guessing the channel
+//! could end up as wrong advice.
 
 use std::collections::BTreeMap;
 
@@ -10,10 +10,10 @@ use serde::Serialize;
 
 use crate::model::{MemoryInfo, Sample, Topology};
 
-/// Tolerancia para confirmar que el reparto coincide con los nodos.
+/// Margin to accept that the split matches the nodes.
 pub const SPLIT_TOLERANCE: f64 = 0.05;
 
-/// `"P0 CHANNEL A"` (espacios y mayúsculas variables) → `Some("P0 CHANNEL A")`.
+/// `"P0 CHANNEL A"` (any spacing or case) → `Some("P0 CHANNEL A")`.
 pub fn channel_of(bank_locator: &str) -> Option<String> {
     let words: Vec<String> = bank_locator
         .split_whitespace()
@@ -31,22 +31,22 @@ pub fn channel_of(bank_locator: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChannelSplit {
-    /// Capacidad por canal, ordenado por nombre de canal.
+    /// Capacity of each channel, sorted by channel name.
     pub per_channel: Vec<(String, u64)>,
-    /// Bytes en doble canal (dos veces el canal más chico).
+    /// Bytes in dual channel (twice the smaller channel).
     pub dual: u64,
-    /// Bytes que sobran del canal más grande, en un solo canal.
+    /// Bytes left over in the larger channel, in single channel.
     pub single: u64,
-    /// El reparto coincide con un nodo de solo memoria y el resto de los nodos.
+    /// The split matches a memory-only node and the rest of the nodes.
     pub matches_nodes: bool,
-    /// Había una muestra con el total de cada nodo para comparar.
+    /// There was a sample with the total of every node to compare against.
     pub nodes_compared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind")]
 pub enum ChannelLayout {
-    /// Sin módulos, con tamaños desconocidos o con canales que no se reconocen.
+    /// No modules, unknown sizes or channels that are not recognized.
     Unrecognized,
     OneChannel {
         total: u64,
@@ -70,7 +70,7 @@ pub fn layout(memory: &MemoryInfo, topo: &Topology, sample: Option<&Sample>) -> 
     let per_channel: Vec<(String, u64)> = per_channel.into_iter().collect();
     match per_channel.as_slice() {
         [(_, total)] => ChannelLayout::OneChannel { total: *total },
-        // Dos canales de sockets distintos no forman doble canal.
+        // Two channels on different sockets are not dual channel.
         [(ca, _), (cb, _)] if socket(ca) != socket(cb) => ChannelLayout::ManyChannels,
         [(_, a), (_, b)] => {
             let (small, large) = ((*a).min(*b), (*a).max(*b));
@@ -93,8 +93,8 @@ fn socket(channel: &str) -> &str {
     channel.split_whitespace().next().unwrap_or("")
 }
 
-/// ¿Hay un nodo de solo memoria del tamaño de la parte simple, y el resto suma la doble?
-/// `None` si no se puede comparar: falta la muestra o el total de algún nodo.
+/// Is there a memory-only node the size of the single part, with the rest adding up to the dual one?
+/// `None` if it cannot be compared: the sample or the total of some node is missing.
 fn compare_nodes(topo: &Topology, sample: Option<&Sample>, dual: u64, single: u64) -> Option<bool> {
     let sample = sample?;
     let near = |value: u64, expected: u64| {
@@ -153,7 +153,7 @@ mod tests {
         }
     }
 
-    /// `nodes`: (id, cantidad de CPUs).
+    /// `nodes`: (id, number of CPUs).
     fn topo(nodes: &[(u32, u32)]) -> Topology {
         let mut next = 0;
         let nodes = nodes
@@ -201,8 +201,8 @@ mod tests {
         }
     }
 
-    /// Los módulos de la PC de referencia: 16 GB en el canal A y 32 GB en el B.
-    fn braian() -> MemoryInfo {
+    /// The modules of the reference PC: 16 GB on channel A and 32 GB on B.
+    fn mixed_modules() -> MemoryInfo {
         known(vec![
             module("P0 CHANNEL A", None),
             module("P0 CHANNEL A", Some(16 * GIB)),
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn canal_amd() {
+    fn amd_channel() {
         assert_eq!(
             channel_of(" p0 channel a ").as_deref(),
             Some("P0 CHANNEL A")
@@ -236,11 +236,11 @@ mod tests {
     }
 
     #[test]
-    fn caso_braian() {
+    fn mixed_ram_matches_the_nodes() {
         let t = topo(&[(0, 12), (1, 0)]);
         let s = sample(&[(0, Some(gib(31.6))), (1, Some(gib(16.0)))]);
         assert_eq!(
-            layout(&braian(), &t, Some(&s)),
+            layout(&mixed_modules(), &t, Some(&s)),
             ChannelLayout::TwoChannels(ChannelSplit {
                 per_channel: vec![
                     ("P0 CHANNEL A".into(), 16 * GIB),
@@ -255,15 +255,15 @@ mod tests {
     }
 
     #[test]
-    fn numa_desactivado() {
+    fn numa_disabled() {
         let t = topo(&[(0, 12)]);
         let s = sample(&[(0, Some(gib(47.6)))]);
-        let split = two(layout(&braian(), &t, Some(&s)));
+        let split = two(layout(&mixed_modules(), &t, Some(&s)));
         assert_eq!((split.single, split.matches_nodes), (16 * GIB, false));
     }
 
     #[test]
-    fn ram_pareja() {
+    fn balanced_ram() {
         let m = known(vec![
             module("P0 CHANNEL A", Some(16 * GIB)),
             module("P0 CHANNEL B", Some(16 * GIB)),
@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn un_canal() {
+    fn one_channel() {
         let m = known(vec![
             module("P0 CHANNEL A", Some(16 * GIB)),
             module("P0 CHANNEL A", Some(16 * GIB)),
@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn muchos_canales() {
+    fn many_channels() {
         let m = known(
             "ABCD"
                 .chars()
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn formato_intel_no_reconocido() {
+    fn intel_format_is_not_recognized() {
         let m = known(vec![
             module("P0 CHANNEL A", Some(16 * GIB)),
             module("Controller1-ChannelA-DIMM1", Some(16 * GIB)),
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn tamano_desconocido_anula_reparto() {
+    fn unknown_size_gives_no_split() {
         let mut unknown = module("P0 CHANNEL B", None);
         unknown.size_unknown = true;
         let m = known(vec![module("P0 CHANNEL A", Some(16 * GIB)), unknown]);
@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn sin_modulos_o_no_disponibles() {
+    fn no_modules_or_not_available() {
         let none = MemoryInfo::Unavailable {
             reason: MemoryUnavailable::NeedsRoot,
         };
@@ -341,26 +341,26 @@ mod tests {
     }
 
     #[test]
-    fn sin_totales_no_afirma() {
+    fn no_totals_no_claim() {
         let t = topo(&[(0, 12), (1, 0)]);
         let s = sample(&[(0, None), (1, None)]);
-        assert!(!two(layout(&braian(), &t, Some(&s))).matches_nodes);
-        assert!(!two(layout(&braian(), &t, None)).matches_nodes);
+        assert!(!two(layout(&mixed_modules(), &t, Some(&s))).matches_nodes);
+        assert!(!two(layout(&mixed_modules(), &t, None)).matches_nodes);
     }
 
     #[test]
-    fn sin_totales_no_se_comparo() {
+    fn no_totals_means_not_compared() {
         let t = topo(&[(0, 12), (1, 0)]);
         let s = sample(&[(0, None), (1, None)]);
-        let split = two(layout(&braian(), &t, Some(&s)));
+        let split = two(layout(&mixed_modules(), &t, Some(&s)));
         assert!(!split.nodes_compared);
-        assert!(!two(layout(&braian(), &t, None)).nodes_compared);
+        assert!(!two(layout(&mixed_modules(), &t, None)).nodes_compared);
         let s = sample(&[(0, Some(gib(31.6))), (1, Some(gib(8.0)))]);
-        assert!(two(layout(&braian(), &t, Some(&s))).nodes_compared);
+        assert!(two(layout(&mixed_modules(), &t, Some(&s))).nodes_compared);
     }
 
     #[test]
-    fn dos_sockets_no_son_doble_canal() {
+    fn two_sockets_are_not_dual_channel() {
         let m = known(vec![
             module("P0 CHANNEL A", Some(32 * GIB)),
             module("P1 CHANNEL A", Some(32 * GIB)),
@@ -372,12 +372,12 @@ mod tests {
     }
 
     #[test]
-    fn nodos_no_coinciden() {
+    fn nodes_do_not_match() {
         let t = topo(&[(0, 12), (1, 0)]);
         let s = sample(&[(0, Some(gib(31.6))), (1, Some(gib(8.0)))]);
-        assert!(!two(layout(&braian(), &t, Some(&s))).matches_nodes);
-        // El nodo de solo memoria coincide pero el resto no.
+        assert!(!two(layout(&mixed_modules(), &t, Some(&s))).matches_nodes);
+        // The memory-only node matches but the rest does not.
         let s = sample(&[(0, Some(gib(20.0))), (1, Some(gib(16.0)))]);
-        assert!(!two(layout(&braian(), &t, Some(&s))).matches_nodes);
+        assert!(!two(layout(&mixed_modules(), &t, Some(&s))).matches_nodes);
     }
 }

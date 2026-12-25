@@ -1,4 +1,4 @@
-//! Muestreo en un hilo propio: la interfaz nunca espera a que se lean los datos.
+//! Sampling on its own thread: the interface never waits for a reading.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,16 +11,16 @@ use crate::history::{History, Point};
 use crate::model::{Sample, Topology};
 use crate::provider::NumaProvider;
 
-/// Historial que se guarda en memoria (10 minutos).
+/// History kept in memory (one hour).
 pub const HISTORY_SECS: f64 = 600.0;
 
 pub struct State {
     pub topology: Topology,
     pub latest: Option<Sample>,
     pub history: History,
-    /// Error de la última lectura, si falló. Se limpia con la siguiente buena.
+    /// Why the last reading failed, if it did. The next good one clears it.
     pub error: Option<String>,
-    /// Archivo que se está grabando, si hay una grabación activa.
+    /// File being recorded, if there is one.
     pub csv_path: Option<PathBuf>,
     pub csv_error: Option<String>,
 }
@@ -31,7 +31,7 @@ type CsvSlot = Arc<Mutex<Option<CsvLogger>>>;
 
 pub struct Sampler {
     shared: Shared,
-    /// El CSV va en su propio lock: un disco lento no traba el estado que lee la interfaz.
+    /// The CSV has its own lock: a slow disk does not hold the state the interface reads.
     csv: CsvSlot,
     interval_ms: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -79,7 +79,6 @@ impl Sampler {
                             Err(e) => lock(&shared).error = Some(format!("{e:#}")),
                         }
                         on_update();
-                        // Dormir de a poco para reaccionar rápido a cambios de intervalo y al cierre.
                         loop {
                             let wait = Duration::from_millis(interval.load(Ordering::Relaxed));
                             let elapsed = tick.elapsed();
@@ -108,7 +107,7 @@ impl Sampler {
         self.shared.clone()
     }
 
-    /// Empieza a grabar en un CSV nuevo dentro de `dir` y devuelve su ruta.
+    /// Starts recording to a new CSV inside `dir` and returns its path.
     pub fn start_csv(&self, dir: &Path) -> anyhow::Result<PathBuf> {
         let logger = CsvLogger::create(dir, chrono::Local::now())?;
         let path = logger.path().to_path_buf();
@@ -145,7 +144,7 @@ fn record(st: &mut State, sample: Sample, t: f64) {
     st.error = None;
 }
 
-/// Escribe la muestra en el CSV fuera del lock del estado. Si falla, corta la grabación.
+/// Writes the sample to the CSV without holding the state. A failure ends the recording.
 fn write_csv(
     csv: &Mutex<Option<CsvLogger>>,
     shared: &Shared,
@@ -194,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn junta_muestras_y_avisa() {
+    fn collects_samples_and_notifies() {
         let calls = Arc::new(AtomicUsize::new(0));
         let c = calls.clone();
         let s = Sampler::start(
@@ -220,7 +219,7 @@ mod tests {
         assert!(calls.load(Ordering::SeqCst) >= 5);
     }
 
-    /// Falla en las llamadas pares a `sample()`.
+    /// Fails on every second call to `sample()`.
     struct Flaky {
         inner: DemoProvider,
         n: usize,
@@ -240,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn sigue_vivo_y_se_recupera_de_errores() {
+    fn recovers_from_failed_readings() {
         let p = Flaky {
             inner: DemoProvider::new(DemoProfile::Mixed, 1),
             n: 0,
@@ -275,15 +274,15 @@ mod tests {
     }
 
     #[test]
-    fn topologia_fallida_es_error() {
+    fn failed_topology_is_an_error() {
         assert!(Sampler::start(Box::new(BadTopology), 20, Box::new(|| {})).is_err());
     }
 
     #[test]
-    fn cambiar_intervalo_y_cerrar_rapido() {
+    fn changes_interval_and_closes_at_once() {
         let s = Sampler::start(demo(), 5_000, Box::new(|| {})).unwrap();
         let sh = s.shared();
-        // Con 5 s solo hubo la primera muestra.
+        // At 5 s there is only the first sample.
         assert!(wait_until(500, || sh
             .lock()
             .unwrap()
@@ -309,12 +308,12 @@ mod tests {
     }
 
     #[test]
-    fn csv_lento_no_bloquea_el_estado() {
+    fn slow_csv_does_not_block_the_state() {
         let dir = tempfile::tempdir().unwrap();
         let s = Sampler::start(demo(), 10, Box::new(|| {})).unwrap();
         s.start_csv(dir.path()).unwrap();
         let sh = s.shared();
-        // Simula un disco lento: el CSV queda ocupado 300 ms.
+        // Pretends the disk is slow: the CSV stays busy for 300 ms.
         let guard = s.csv.lock().unwrap();
         let t = Instant::now();
         while t.elapsed() < Duration::from_millis(300) {
@@ -331,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn graba_csv() {
+    fn records_a_csv() {
         let dir = tempfile::tempdir().unwrap();
         let s = Sampler::start(demo(), 20, Box::new(|| {})).unwrap();
         let path = s.start_csv(dir.path()).unwrap();

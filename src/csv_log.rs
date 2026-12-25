@@ -1,4 +1,4 @@
-//! Grabación de sesiones en CSV para comparar configuraciones (NUMA Enabled vs Disabled).
+//! Records sessions to CSV, to compare setups (NUMA enabled against disabled).
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ pub struct CsvLogger {
     writer: csv::Writer<File>,
 }
 
-/// Carpeta por defecto: Documentos/NumaMonitor (o la carpeta personal si no hay Documentos).
+/// Default folder: Documents/NumaMonitor (or the home folder if there is no Documents).
 pub fn default_dir() -> PathBuf {
     dirs::document_dir()
         .or_else(dirs::home_dir)
@@ -90,15 +90,15 @@ mod tests {
     use chrono::TimeZone;
 
     #[test]
-    fn carpeta_por_defecto_es_absoluta() {
-        // Sin carpeta Documentos (servidores, contenedores) cae en la carpeta personal, no en ".".
+    fn default_folder_is_absolute() {
+        // Without a Documents folder (servers, containers) it falls back to the home folder, not to ".".
         let d = default_dir();
         assert!(d.is_absolute(), "{}", d.display());
         assert!(d.ends_with("NumaMonitor"));
     }
 
     #[test]
-    fn escribe_encabezado_y_una_fila_por_nodo() {
+    fn writes_a_header_and_a_row_per_node() {
         let dir = tempfile::tempdir().unwrap();
         let sub = dir.path().join("nueva");
         let now = chrono::Local

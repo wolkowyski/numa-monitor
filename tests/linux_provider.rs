@@ -14,7 +14,7 @@ fn fixture(name: &str) -> LinuxProvider {
 }
 
 #[test]
-fn mixed_tiene_nodo_de_solo_memoria() {
+fn mixed_has_a_memory_only_node() {
     let t = fixture("mixed").topology().unwrap();
     assert_eq!(t.nodes.len(), 2);
     assert_eq!(t.nodes[0].cpus, (0..12).collect::<Vec<_>>());
@@ -29,7 +29,7 @@ fn mixed_tiene_nodo_de_solo_memoria() {
 }
 
 #[test]
-fn mixed_memoria_por_nodo() {
+fn mixed_memory_per_node() {
     let mut p = fixture("mixed");
     let s = p.sample().unwrap();
     assert_eq!(s.nodes.len(), 2);
@@ -39,14 +39,14 @@ fn mixed_memoria_por_nodo() {
 }
 
 #[test]
-fn single_un_nodo() {
+fn single_node() {
     let t = fixture("single").topology().unwrap();
     assert_eq!(t.nodes.len(), 1);
     assert_eq!(t.nodes[0].cpus.len(), 8);
 }
 
 #[test]
-fn server_cuatro_nodos() {
+fn server_has_four_nodes() {
     let t = fixture("server").topology().unwrap();
     assert_eq!(t.nodes.len(), 4);
     assert!(t.nodes.iter().all(|n| n.cpus.len() == 8 && n.has_memory));
@@ -55,7 +55,7 @@ fn server_cuatro_nodos() {
 }
 
 #[test]
-fn sparse_ids_no_contiguos() {
+fn sparse_ids() {
     let mut p = fixture("sparse");
     let t = p.topology().unwrap();
     assert_eq!(t.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), vec![0, 2]);
@@ -67,7 +67,7 @@ fn sparse_ids_no_contiguos() {
 }
 
 #[test]
-fn nonuma_arma_un_nodo_desde_proc() {
+fn no_numa_builds_one_node_from_proc() {
     let mut p = fixture("nonuma");
     let t = p.topology().unwrap();
     assert_eq!(t.nodes.len(), 1);
@@ -81,13 +81,13 @@ fn nonuma_arma_un_nodo_desde_proc() {
 }
 
 #[test]
-fn segunda_muestra_sin_cambios() {
+fn second_sample_without_changes() {
     let mut p = fixture("mixed");
     let s1 = p.sample().unwrap();
     assert!(s1.cpus.iter().all(|c| c.usage_pct.is_none()));
     assert!(s1.nodes.iter().all(|n| n.numastat.is_none()));
     let s2 = p.sample().unwrap();
-    // Contadores iguales: no pasó tiempo de CPU → None, nunca 0 falso.
+    // Same counters: no CPU time went by → None, never a false 0.
     assert!(s2.cpus.iter().all(|c| c.usage_pct.is_none()));
     let ns = s2.node(0).unwrap().numastat.as_ref().unwrap();
     assert_eq!(ns.hit, 0.0);
@@ -95,10 +95,10 @@ fn segunda_muestra_sin_cambios() {
 }
 
 #[test]
-fn cpu_offline_y_modelo_desconocido() {
+fn offline_cpu_and_unknown_model() {
     let mut p = fixture("offline");
     let t = p.topology().unwrap();
-    // Sin /proc/cpuinfo el modelo queda vacío (la interfaz muestra "Desconocido"/"Unknown").
+    // Without /proc/cpuinfo the model stays empty (the interface says "Unknown").
     assert_eq!(t.cpu_model, "");
     assert_eq!(t.nodes[0].cpus, vec![0, 1, 2, 3]);
     let s = p.sample().unwrap();
@@ -106,12 +106,12 @@ fn cpu_offline_y_modelo_desconocido() {
         s.cpus.iter().map(|c| c.cpu).collect::<Vec<_>>(),
         vec![0, 1, 3]
     );
-    // El promedio del nodo no se rompe por la CPU que falta: todavía no hay datos.
+    // The missing CPU does not break the average of the node: there is no data yet.
     assert_eq!(s.node_cpu_avg(&t.nodes[0]), None);
 }
 
 #[test]
-fn raiz_inexistente_es_error() {
+fn missing_root_is_an_error() {
     let mut p = LinuxProvider::with_root(PathBuf::from("/no/existe/numa"));
     assert!(p.topology().is_err());
     assert!(p.sample().is_err());
@@ -133,7 +133,7 @@ fn real_machine_smoke() {
     println!("{t:#?}");
 }
 
-/// Copia un árbol de fixtures a un directorio temporal para poder modificarlo.
+/// Copies a fixture tree to a temporary folder, to be able to change it.
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -147,7 +147,7 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-/// El fixture `mixed` más la tabla DMI cruda de la PC de referencia.
+/// The `mixed` fixture plus the raw DMI table of the reference PC.
 fn mixed_with_dmi() -> (tempfile::TempDir, PathBuf) {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let dir = tempfile::tempdir().unwrap();
@@ -159,7 +159,7 @@ fn mixed_with_dmi() -> (tempfile::TempDir, PathBuf) {
 }
 
 #[test]
-fn dmi_desde_fixture() {
+fn dmi_from_a_fixture() {
     let (dir, _) = mixed_with_dmi();
     let t = LinuxProvider::with_root(dir.path().to_path_buf())
         .topology()
@@ -173,7 +173,7 @@ fn dmi_desde_fixture() {
 }
 
 #[test]
-fn dmi_ausente_not_supported() {
+fn dmi_missing_is_not_supported() {
     let t = fixture("mixed").topology().unwrap();
     assert_eq!(
         t.memory,
@@ -185,9 +185,9 @@ fn dmi_ausente_not_supported() {
 
 #[cfg(unix)]
 #[test]
-fn dmi_sin_permiso_needs_root() {
+fn dmi_without_permission_needs_root() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    // Como root se puede leer igual: el test no aplica.
+    // Root can read it anyway: the test does not apply.
     if std::fs::metadata("/proc/self")
         .map(|m| m.uid())
         .unwrap_or(0)

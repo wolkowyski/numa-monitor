@@ -13,8 +13,8 @@ fn main() {
         Ok(Command::Gui { demo, renderer }) => match numa_monitor::ui::run_gui(demo, renderer) {
             Ok(()) => 0,
             Err(e) => {
-                // Sin OpenGL 2 (máquinas virtuales, escritorio remoto): reintentar con wgpu
-                // en un proceso nuevo, porque la ventana no se puede crear dos veces.
+                // No OpenGL 2 (virtual machines, remote desktop): try again with wgpu in a new
+                // process, because the window cannot be created twice.
                 if cfg!(windows) {
                     if let Some(retry) = fallback_args(&args) {
                         let relaunched = std::env::current_exe()
@@ -46,8 +46,8 @@ fn main() {
     std::process::exit(code);
 }
 
-/// El .exe de Windows es de subsistema gráfico: para que se vea el texto cuando
-/// se corre desde una terminal, se engancha a la consola que lo lanzó.
+/// The Windows .exe belongs to the graphical subsystem: to show text when it runs
+/// from a terminal, it attaches to the console that launched it.
 #[cfg(windows)]
 fn attach_console() {
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
@@ -59,8 +59,8 @@ fn attach_console() {
 #[cfg(not(windows))]
 fn attach_console() {}
 
-/// Si la ventana no puede abrirse (por ejemplo, sin OpenGL), en Windows no hay
-/// consola donde ver el error: se muestra un cuadro de diálogo.
+/// When the window cannot open (no OpenGL, for example), Windows has no console
+/// to show the error: a dialog box does it.
 #[cfg(windows)]
 fn show_fatal(title: &str, msg: &str) {
     use windows::core::HSTRING;

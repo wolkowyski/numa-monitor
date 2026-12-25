@@ -1,4 +1,4 @@
-//! El veredicto: ¿NUMA está activo y qué tipo de configuración es?
+//! The verdict: is NUMA active, and what kind of setup is it?
 
 use serde::Serialize;
 
@@ -15,12 +15,12 @@ pub enum Level {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind")]
 pub enum Verdict {
-    /// Hay nodos con memoria y sin CPUs (RAM mezclada con la opción de BIOS, por ejemplo).
+    /// Some nodes have memory and no CPUs (mixed RAM with the BIOS option, for example).
     MemoryOnly {
         nodes: Vec<u32>,
         total: usize,
     },
-    /// Varios nodos, todos con CPUs.
+    /// Several nodes, all of them with CPUs.
     MultiNode {
         total: usize,
     },
@@ -83,7 +83,7 @@ fn fill(template: &str, n: usize, nodes: &[u32]) -> String {
         .replace("{nodes}", &join(nodes))
 }
 
-/// Titular y detalle de cada hallazgo, primero el veredicto y después las advertencias.
+/// Headline and detail of each finding: first the verdict, then the warnings.
 pub fn describe(r: &VerdictReport, lang: Lang) -> Vec<(Level, String, String)> {
     let t = texts(lang);
     let mut out = Vec::new();
@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn mixed_es_solo_memoria() {
+    fn mixed_is_memory_only() {
         let r = evaluate(&topo(&[(0, 12, true), (1, 0, true)]));
         assert_eq!(
             r.verdict,
@@ -168,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn server_es_multinodo() {
+    fn server_is_multi_node() {
         let r = evaluate(&topo(&[
             (0, 8, true),
             (1, 8, true),
@@ -179,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn un_nodo() {
+    fn one_node() {
         assert_eq!(
             evaluate(&topo(&[(0, 8, true)])).verdict,
             Verdict::SingleNode
@@ -187,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn nodo_con_cpus_sin_memoria_advierte() {
+    fn cpus_without_memory_warn() {
         let r = evaluate(&topo(&[(0, 8, true), (1, 8, false)]));
         assert_eq!(r.verdict, Verdict::MultiNode { total: 2 });
         assert_eq!(
@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn describe_sin_placeholders_en_ambos_idiomas() {
+    fn no_placeholders_left_in_either_language() {
         let casos = [
             evaluate(&topo(&[(0, 12, true), (1, 0, true)])),
             evaluate(&topo(&[(0, 4, true), (1, 0, true), (2, 0, true)])),
@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn describe_textos_exactos_es() {
+    fn exact_texts() {
         let d = describe(&evaluate(&topo(&[(0, 12, true), (1, 0, true)])), Lang::Es);
         assert_eq!(d[0].0, Level::Ok);
         assert_eq!(d[0].1, "NUMA activo: el nodo 1 es de solo memoria");
@@ -240,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn json_lleva_kind() {
+    fn json_carries_the_kind() {
         let r = evaluate(&topo(&[(0, 12, true), (1, 0, true)]));
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(v["verdict"]["kind"], "MemoryOnly");

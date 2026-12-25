@@ -1,10 +1,10 @@
-//! Historial reciente por nodo para los gráficos.
+//! Recent history of each node, for the charts.
 
 use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
-    /// Segundos desde que arrancó el muestreo.
+    /// Seconds since sampling started.
     pub t: f64,
     pub mem_pct: Option<f32>,
     pub cpu_pct: Option<f32>,
@@ -26,7 +26,7 @@ impl History {
         }
     }
 
-    /// Agrega un punto y descarta los más viejos que la ventana respecto de `t`.
+    /// Adds a point and drops the ones that fell out of the window.
     pub fn push(&mut self, t: f64, node: u32, p: Point) {
         let s = self.series.entry(node).or_default();
         s.push_back(p);
@@ -57,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn ventana_descarta_lo_viejo() {
+    fn window_drops_old_points() {
         let mut h = History::new(600.0);
         for i in 0..700 {
             h.push(i as f64, 0, pt(i as f64));
@@ -69,13 +69,13 @@ mod tests {
     }
 
     #[test]
-    fn nodo_inexistente_vacio() {
+    fn unknown_node_is_empty() {
         let h = History::new(60.0);
         assert!(h.series(5).is_empty());
     }
 
     #[test]
-    fn varios_nodos_ordenados() {
+    fn several_nodes_in_order() {
         let mut h = History::new(60.0);
         h.push(0.0, 2, pt(0.0));
         h.push(0.0, 0, pt(0.0));

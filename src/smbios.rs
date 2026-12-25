@@ -1,31 +1,31 @@
-//! Decodificador de la tabla SMBIOS: solo los módulos de memoria (estructura tipo 17).
+//! SMBIOS table decoder: memory modules only (structure type 17).
 //!
-//! La misma tabla la entrega Windows (`GetSystemFirmwareTable('RSMB')`, con un
-//! encabezado de 8 bytes) y Linux (`/sys/firmware/dmi/tables/DMI`, sin encabezado).
-//! Nunca se leen números de serie ni asset tags.
+//! Windows (`GetSystemFirmwareTable('RSMB')`, with an 8-byte header) and Linux
+//! (`/sys/firmware/dmi/tables/DMI`, without it) hand over the same table.
+//! Serial numbers and asset tags are never read.
 
 use crate::model::MemoryModule;
 
 const MEMORY_DEVICE: u8 = 17;
 const END_OF_TABLE: u8 = 127;
 
-/// Saca el encabezado de 8 bytes de `RawSMBIOSData` (largo de la tabla en el offset 4).
+/// Strips the 8-byte header of `RawSMBIOSData` (table length at offset 4).
 pub fn strip_windows_header(raw: &[u8]) -> Option<&[u8]> {
     let len = u32::from_le_bytes(raw.get(4..8)?.try_into().ok()?) as usize;
     raw.get(8..8usize.checked_add(len)?)
 }
 
-/// Decodifica las estructuras tipo 17 de una tabla SMBIOS cruda (sin encabezado).
+/// Decodes the type 17 structures of a raw SMBIOS table (no header).
 pub fn parse_memory_devices(table: &[u8]) -> Vec<MemoryModule> {
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(&[ty, len]) = table.get(i..i + 2) {
         let len = len as usize;
-        // Una estructura tiene al menos el encabezado de 4 bytes.
+        // A structure has at least its 4-byte header.
         let Some(formatted) = table.get(i..i + len).filter(|_| len >= 4) else {
             break;
         };
-        // Strings: terminados en NUL, y la sección termina con un NUL extra.
+        // Strings end in NUL, and the section ends with an extra NUL.
         let Some(end) = strings_end(table, i + len) else {
             break;
         };
@@ -40,7 +40,7 @@ pub fn parse_memory_devices(table: &[u8]) -> Vec<MemoryModule> {
     out
 }
 
-/// Posición del doble NUL que cierra la sección de strings que empieza en `from`.
+/// Position of the double NUL that closes the string section starting at `from`.
 fn strings_end(table: &[u8], from: usize) -> Option<usize> {
     (from..table.len().saturating_sub(1)).find(|&j| table[j] == 0 && table[j + 1] == 0)
 }
@@ -55,8 +55,8 @@ fn memory_device(f: &[u8], strings: &[u8]) -> MemoryModule {
         (!filler.contains(&s.to_ascii_lowercase().as_str())).then_some(s)
     };
 
-    // Sin el campo Size, o con un tamaño que da 0 por otra vía, no se sabe qué hay:
-    // se trata como instalado de tamaño desconocido para no sacar conclusiones.
+    // Without the Size field, or with a size that gives 0 some other way, there is no
+    // telling what is there: it counts as installed, size unknown, and nothing is concluded.
     let bytes = match u16_at(f, 0x0C) {
         Some(0) => Some(None),
         None | Some(0xFFFF) => None,
@@ -65,8 +65,8 @@ fn memory_device(f: &[u8], strings: &[u8]) -> MemoryModule {
         Some(v) => Some(Some(u64::from(v) * 1024 * 1024)),
     };
     let (size, size_unknown) = match bytes {
-        Some(None) => (None, false),          // slot vacío
-        Some(Some(0)) | None => (None, true), // instalado, tamaño desconocido
+        Some(None) => (None, false),          // empty slot
+        Some(Some(0)) | None => (None, true), // installed, unknown size
         Some(Some(b)) => (Some(b), false),
     };
     let installed = size.is_some() || size_unknown;
@@ -87,7 +87,7 @@ fn memory_device(f: &[u8], strings: &[u8]) -> MemoryModule {
             .map(str::to_string),
         speed_mts: speed(0x15, 0x54),
         configured_mts: speed(0x20, 0x58),
-        // Un slot vacío no tiene fabricante ni modelo, aunque el firmware ponga algo.
+        // An empty slot has no maker or model, whatever the firmware says.
         manufacturer: string(0x17).filter(|_| installed),
         part_number: string(0x1A).filter(|_| installed),
     }
@@ -122,12 +122,12 @@ mod tests {
     const GIB: u64 = 1024 * 1024 * 1024;
     const FIXTURE: &[u8] = include_bytes!("../tests/fixtures/smbios/ryzen-mixed-type17.bin");
 
-    /// Arma una estructura tipo 17 de `len` bytes con `fields` (offset, bytes) y sus strings.
+    /// Builds a type 17 structure of `len` bytes with `fields` (offset, bytes) and its strings.
     fn s17(len: u8, fields: &[(usize, &[u8])], strings: &[&str]) -> Vec<u8> {
         let mut v = vec![0u8; len as usize];
         v[0] = 17;
         v[1] = len;
-        // Los campos que no entran en una estructura corta (SMBIOS viejo) se omiten.
+        // Fields that do not fit in a short structure (old SMBIOS) are left out.
         for (off, bytes) in fields.iter().filter(|(o, b)| o + b.len() <= len as usize) {
             v[*off..*off + bytes.len()].copy_from_slice(bytes);
         }
@@ -146,7 +146,7 @@ mod tests {
         vec![127, 4, 0, 0, 0, 0]
     }
 
-    /// Módulo de 16 GiB DDR5 a 6400 con todos los strings.
+    /// 16 GiB DDR5 module at 6400 with every string.
     fn ddr5_16(len: u8) -> Vec<u8> {
         s17(
             len,
@@ -165,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn fixture_real_de_braian() {
+    fn real_table_of_the_reference_pc() {
         let m = parse_memory_devices(FIXTURE);
         assert_eq!(m.len(), 4, "{m:#?}");
         let installed: Vec<_> = m.iter().filter(|x| x.is_installed()).collect();
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn fixture_sin_datos_privados() {
+    fn fixture_has_no_private_data() {
         let mut i = 0;
         let mut seen_end = false;
         while i + 4 <= FIXTURE.len() {
@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn tamano_extendido_y_kb() {
+    fn extended_size_and_kilobytes() {
         let ext = s17(
             0x22,
             &[
@@ -240,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn tamano_cero_o_ausente_es_desconocido() {
+    fn zero_or_missing_size_is_unknown() {
         let kb_zero = s17(0x22, &[(0x0C, &0x8000u16.to_le_bytes())], &[]);
         let ext_zero = s17(
             0x22,
@@ -250,7 +250,7 @@ mod tests {
             ],
             &[],
         );
-        // Estructura sin el campo Size (más corta que 0x0E).
+        // Structure without the Size field (shorter than 0x0E).
         let no_size = s17(0x0C, &[], &[]);
         let m = parse_memory_devices(&[kb_zero, ext_zero, no_size, end()].concat());
         assert_eq!(m.len(), 3);
@@ -260,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn velocidades_extendidas() {
+    fn extended_speeds() {
         let s = s17(
             0x5C,
             &[
@@ -280,8 +280,8 @@ mod tests {
     }
 
     #[test]
-    fn estructura_corta_y_truncada() {
-        // SMBIOS 2.3: 0x1B bytes, sin velocidad configurada.
+    fn short_and_truncated_structures() {
+        // SMBIOS 2.3: 0x1B bytes, no configured speed.
         let short = ddr5_16(0x1B);
         let m = parse_memory_devices(&[short.clone(), end()].concat());
         assert_eq!(m.len(), 1);
@@ -290,11 +290,11 @@ mod tests {
         assert_eq!(m[0].speed_mts, Some(6400));
         assert_eq!(m[0].configured_mts, None);
 
-        // Cortada a la mitad de la segunda estructura: queda la primera, sin pánico.
+        // Cut in the middle of the second structure: the first one stays, no panic.
         let full = ddr5_16(0x28);
         let table = [full.clone(), full[..10].to_vec()].concat();
         assert_eq!(parse_memory_devices(&table).len(), 1);
-        // Basura y buffers mínimos.
+        // Garbage and tiny buffers.
         assert!(parse_memory_devices(&[]).is_empty());
         assert!(parse_memory_devices(&[17]).is_empty());
         assert!(parse_memory_devices(&[17, 0x28, 0, 0]).is_empty());
@@ -302,13 +302,13 @@ mod tests {
     }
 
     #[test]
-    fn strings_de_relleno() {
+    fn filler_strings() {
         let s = s17(
             0x28,
             &[
                 (0x0C, &0x4000u16.to_le_bytes()),
                 (0x10, &[1]),
-                (0x11, &[9]), // índice fuera de rango
+                (0x11, &[9]), // index out of range
                 (0x17, &[2]),
                 (0x1A, &[3]),
             ],
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn tipos_de_memoria() {
+    fn memory_types() {
         let ty = |code: u8| {
             let s = s17(
                 0x28,
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn encabezado_windows() {
+    fn windows_header() {
         let mut raw = vec![0u8, 3, 8, 0];
         raw.extend_from_slice(&10u32.to_le_bytes());
         raw.extend_from_slice(&[7u8; 10]);

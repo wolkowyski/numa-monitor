@@ -1,4 +1,4 @@
-//! Reporte de la PC en texto, Markdown (para foros/issues) y JSON.
+//! Report of the PC as text, Markdown (for forums and issues) and JSON.
 
 use std::fmt::Write;
 
@@ -36,7 +36,7 @@ pub fn fmt_gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
 }
 
-/// Modelo de CPU, o "Desconocido"/"Unknown" si el sistema no lo informa.
+/// CPU model, or "Unknown" if the system does not report it.
 pub fn cpu_label(t: &Topology, lang: Lang) -> &str {
     if t.cpu_model.trim().is_empty() {
         texts(lang).unknown
@@ -57,12 +57,12 @@ fn symbol(l: Level) -> &'static str {
     }
 }
 
-/// La línea "Ahora mismo" para un reporte puntual (sin estado anterior).
+/// The "right now" line for a one-off report (no previous state).
 fn live_line(t: &Topology, s: &Sample) -> Option<LiveLine> {
     live(t, s, &layout(&t.memory, t, Some(s)), LiveState::default()).0
 }
 
-/// Un slot en una línea: `P0 CHANNEL A / DIMM 1: 16.0 GiB DDR5 6400 MT/s Kingston KF556C40-16`.
+/// A slot in one line: `P0 CHANNEL A / DIMM 1: 16.0 GiB DDR5 6400 MT/s Kingston KF556C40-16`.
 pub fn fmt_module(m: &MemoryModule, lang: Lang) -> String {
     let tx = texts(lang);
     let details = if !m.is_installed() {
@@ -91,7 +91,7 @@ pub fn fmt_module(m: &MemoryModule, lang: Lang) -> String {
     format!("{} / {}: {details}", m.bank_locator, m.device_locator)
 }
 
-/// Por qué no hay módulos, o `None` si se pudieron leer.
+/// Why there are no modules, or `None` if they could be read.
 pub fn memory_unavailable_text(memory: &MemoryInfo, lang: Lang) -> Option<String> {
     let tx = texts(lang);
     match memory {
@@ -104,8 +104,8 @@ pub fn memory_unavailable_text(memory: &MemoryInfo, lang: Lang) -> Option<String
     }
 }
 
-/// `Doble canal: 32.0 GiB · Un solo canal: 16.0 GiB`, solo si el reparto se puede afirmar:
-/// coincide con los nodos, o hay un solo nodo (NUMA desactivado) y la RAM es mezclada.
+/// `Dual channel: 32.0 GiB · Single channel: 16.0 GiB`, only when the split holds: it
+/// matches the nodes, or there is a single node (NUMA disabled) and the RAM is mixed.
 pub fn split_text(t: &Topology, s: &Sample, lang: Lang) -> Option<String> {
     match layout(&t.memory, t, Some(s)) {
         ChannelLayout::TwoChannels(sp)
@@ -129,7 +129,7 @@ fn modules(memory: &MemoryInfo) -> &[MemoryModule] {
     }
 }
 
-/// Una fila por nodo con los datos ya formateados.
+/// One row per node, already formatted.
 struct Row {
     id: u32,
     threads: String,
@@ -369,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn listas_compactas() {
+    fn compact_lists() {
         assert_eq!(fmt_list(&[0, 1, 2, 3, 8]), "0-3,8");
         assert_eq!(fmt_list(&[5]), "5");
         assert_eq!(fmt_list(&[]), "");
@@ -377,13 +377,13 @@ mod tests {
     }
 
     #[test]
-    fn gib() {
+    fn gibibytes() {
         assert_eq!(fmt_gib(16 * 1024 * 1024 * 1024), "16.0 GiB");
         assert_eq!(fmt_gib(1536 * 1024 * 1024), "1.5 GiB");
     }
 
     #[test]
-    fn texto_mixed_es() {
+    fn text_of_the_mixed_profile() {
         let (t, s) = demo(DemoProfile::Mixed);
         let r = to_text(&t, &s, Lang::Es);
         assert!(r.contains("solo memoria"), "{r}");
@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn modelo_desconocido_en_el_idioma_del_reporte() {
+    fn unknown_cpu_in_the_language_of_the_report() {
         let (mut t, s) = demo(DemoProfile::Single);
         t.cpu_model = String::new();
         assert!(to_text(&t, &s, Lang::Es).contains("Procesador: Desconocido"));
@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn texto_en_ingles() {
+    fn text_in_english() {
         let (t, s) = demo(DemoProfile::Mixed);
         let r = to_text(&t, &s, Lang::En);
         assert!(
@@ -415,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn markdown_tiene_tabla_y_distancias() {
+    fn markdown_has_table_and_distances() {
         let (t, s) = demo(DemoProfile::Server);
         let r = to_markdown(&t, &s, Lang::Es);
         assert!(r.contains("| Nodo |"), "{r}");
@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn texto_con_modulos() {
+    fn text_lists_the_modules() {
         let (t, s) = demo(DemoProfile::Mixed);
         let r = to_text(&t, &s, Lang::Es);
         assert!(r.contains("P0 CHANNEL B / DIMM 1: 32.0 GiB DDR5"), "{r}");
@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn markdown_con_tabla_de_modulos() {
+    fn markdown_has_the_module_table() {
         let (t, s) = demo(DemoProfile::Mixed);
         let r = to_markdown(&t, &s, Lang::Es);
         assert!(r.contains("| P0 CHANNEL A | DIMM 1 | 16.0 GiB |"), "{r}");
@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn json_con_memoria_y_live() {
+    fn json_has_memory_and_live_line() {
         let (t, s) = demo(DemoProfile::Mixed);
         let v: serde_json::Value = serde_json::from_str(&to_json(&t, &s)).unwrap();
         assert_eq!(v["topology"]["memory"]["status"], "Known");
@@ -456,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn reporte_memoria_no_disponible() {
+    fn report_without_module_data() {
         let (mut t, s) = demo(DemoProfile::Mixed);
         t.memory = crate::model::MemoryInfo::Unavailable {
             reason: crate::model::MemoryUnavailable::NeedsRoot,
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn json_valido_con_veredicto() {
+    fn json_has_the_verdict() {
         let (t, s) = demo(DemoProfile::Mixed);
         let v: serde_json::Value = serde_json::from_str(&to_json(&t, &s)).unwrap();
         assert_eq!(v["verdict"]["verdict"]["kind"], "MemoryOnly");

@@ -1,12 +1,12 @@
-//! Proveedor de Windows: kernel32 (topología), PDH (memoria por nodo) y ntdll (uso por CPU).
+//! Windows provider: kernel32 (topology), PDH (memory per node) and ntdll (use per CPU).
 //!
-//! Las funciones puras de este archivo compilan y se testean en cualquier sistema;
-//! lo que llama a la API de Windows vive en `imp`, solo con `cfg(windows)`.
+//! The pure functions in this file compile and are tested on any system; what calls
+//! the Windows API lives in `imp`, only with `cfg(windows)`.
 
 use crate::model::{Node, NodeMem};
 
-/// Contadores PDH de memoria por nodo, **en inglés**: se agregan con
-/// `PdhAddEnglishCounterW` para que funcionen en Windows en cualquier idioma.
+/// PDH counters of memory per node, **in English**: `PdhAddEnglishCounterW` makes
+/// them work on a Windows in any language.
 pub const COUNTERS: [&str; 5] = [
     r"\NUMA Node Memory(*)\Total MBytes",
     r"\NUMA Node Memory(*)\Available MBytes",
@@ -15,10 +15,10 @@ pub const COUNTERS: [&str; 5] = [
     r"\NUMA Node Memory(*)\Modified List MBytes",
 ];
 
-/// Nodos a partir de los datos de Windows. Un nodo existe si tiene CPUs **o**
-/// memoria disponible: los nodos de solo memoria no aparecen en las APIs de
-/// procesadores, por eso se recorren todos los ids hasta `highest_node`.
-/// `cpu_masks`: (nodo, grupo de procesadores, máscara). CPU global = grupo * 64 + bit.
+/// Nodes from what Windows reports. A node exists if it has CPUs **or** available
+/// memory: memory-only nodes are missing from the processor APIs, so every id up to
+/// `highest_node` is checked.
+/// `cpu_masks`: (node, processor group, mask). Global CPU = group * 64 + bit.
 pub fn merge_topology(
     highest_node: u32,
     cpu_masks: &[(u32, u16, u64)],
@@ -51,12 +51,12 @@ pub fn merge_topology(
     nodes
 }
 
-/// Registros `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` de tipo NUMA → (nodo, grupo, máscara).
+/// NUMA records of `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` → (node, group, mask).
 ///
-/// Se leen con offsets explícitos (verificados contra las estructuras del crate `windows`
-/// en tiempo de compilación) para no crear referencias a estructuras más largas que el
-/// registro. Con `full_groups` (pedido con `RelationNumaNodeEx`, Windows 11 / Server 2022)
-/// se leen `GroupCount` máscaras; si no (Windows 10, `RelationNumaNode`) solo `GroupMask`.
+/// They are read by explicit offsets (checked against the structures of the `windows`
+/// crate at compile time) to avoid references to structures longer than the record.
+/// With `full_groups` (asked for with `RelationNumaNodeEx`, Windows 11 / Server 2022)
+/// there are `GroupCount` masks; otherwise (Windows 10, `RelationNumaNode`) only `GroupMask`.
 pub fn parse_numa_records(buf: &[u8], full_groups: bool) -> Vec<(u32, u16, u64)> {
     let u16_at = |o: usize| buf.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let u32_at = |o: usize| {
@@ -101,11 +101,11 @@ pub fn parse_numa_records(buf: &[u8], full_groups: bool) -> Vec<(u32, u16, u64)>
     out
 }
 
-/// Offsets dentro de un registro `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` de tipo NUMA (x64).
+/// Offsets inside a NUMA record of `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` (x64).
 mod rec {
     pub const RELATIONSHIP: usize = 0;
     pub const SIZE: usize = 4;
-    /// `NUMA_NODE_RELATIONSHIP` empieza en 8.
+    /// `NUMA_NODE_RELATIONSHIP` starts at 8.
     pub const NODE_NUMBER: usize = 8;
     pub const GROUP_COUNT: usize = 8 + 22;
     pub const MASKS: usize = 8 + 24;
@@ -115,13 +115,13 @@ mod rec {
     pub const RELATION_NUMA_NODE_EX: u32 = 6;
 }
 
-/// Nombre de instancia PDH (`"0"`, `"1"`, `"_Total"`) → id de nodo.
+/// PDH instance name (`"0"`, `"1"`, `"_Total"`) → node id.
 pub fn instance_node(name: &str) -> Option<u32> {
     name.trim().parse().ok()
 }
 
-/// Valores en MB de los cinco contadores (mismo orden que [`COUNTERS`]) → memoria del nodo.
-/// `None` si falta el disponible.
+/// Values in MB of the counters (same order as [`COUNTERS`]) → memory of the node.
+/// `None` if the available one is missing.
 pub fn mem_from_counters(values: &[Option<f64>; 5]) -> Option<NodeMem> {
     let mb = |v: Option<f64>| {
         v.filter(|x| x.is_finite() && *x >= 0.0)
@@ -136,8 +136,8 @@ pub fn mem_from_counters(values: &[Option<f64>; 5]) -> Option<NodeMem> {
     })
 }
 
-/// Nombre legible del sistema. Windows 11 sigue diciendo "Windows 10" en el registro:
-/// se corrige con el número de build (≥ 22000).
+/// Readable name of the system. Windows 11 still says "Windows 10" in the registry:
+/// the build number (≥ 22000) tells them apart.
 pub fn os_label(product: &str, display_version: Option<&str>, build: Option<u32>) -> String {
     let mut name = product.trim().to_string();
     if build.is_some_and(|b| b >= 22000) && name.starts_with("Windows 10") {
@@ -186,14 +186,14 @@ mod imp {
     use crate::provider::NumaProvider;
     use crate::smbios::{parse_memory_devices, strip_windows_header};
 
-    /// `SystemProcessorPerformanceInformation` de ntdll (clase 8).
+    /// `SystemProcessorPerformanceInformation` of ntdll (class 8).
     const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: u32 = 8;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
     struct ProcessorPerformance {
         idle: i64,
-        kernel: i64, // incluye el tiempo idle
+        kernel: i64, // includes the idle time
         user: i64,
         dpc: i64,
         interrupt: i64,
@@ -232,7 +232,7 @@ mod imp {
                             .then_some(c)
                     })
                     .collect();
-                // Sin el contador de disponible no sirve: se usa el respaldo de kernel32.
+                // Useless without the available counter: the kernel32 fallback takes over.
                 if counters[1].is_none() {
                     PdhCloseQuery(query);
                     return None;
@@ -242,7 +242,7 @@ mod imp {
             }
         }
 
-        /// Valores en MB por nodo, en el orden de [`COUNTERS`].
+        /// Values in MB per node, in the order of [`COUNTERS`].
         fn read(&self) -> Option<BTreeMap<u32, [Option<f64>; 5]>> {
             unsafe {
                 if PdhCollectQueryData(self.query) != 0 {
@@ -268,7 +268,7 @@ mod imp {
         }
     }
 
-    // Los handles de PDH solo se usan desde el hilo del sampler.
+    // The PDH handles are only used from the sampler thread.
     unsafe impl Send for Pdh {}
 
     fn read_array(counter: PDH_HCOUNTER) -> Vec<(u32, f64)> {
@@ -279,7 +279,7 @@ mod imp {
             if r != PDH_MORE_DATA || size == 0 {
                 return Vec::new();
             }
-            // Buffer alineado para los ítems (los nombres van al final del mismo buffer).
+            // Buffer aligned for the items (the names go at the end of the same buffer).
             let item = std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
             let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> =
                 Vec::with_capacity(size as usize / item + 1);
@@ -324,9 +324,9 @@ mod imp {
             .map(|_| b)
     }
 
-    /// (nodo, grupo, máscara) de cada nodo NUMA con procesadores.
-    /// `RelationNumaNodeEx` (todas las máscaras de grupo) existe desde el build 20348;
-    /// en Windows 10 falla y se usa `RelationNumaNode`.
+    /// (node, group, mask) of each NUMA node with processors.
+    /// `RelationNumaNodeEx` (every group mask) exists since build 20348; on Windows 10
+    /// it fails and `RelationNumaNode` is used.
     fn numa_masks() -> Result<Vec<(u32, u16, u64)>> {
         for (relation, full_groups) in [(RelationNumaNodeEx, true), (RelationNumaNode, false)] {
             if let Some(buf) = processor_info(relation) {
@@ -343,7 +343,7 @@ mod imp {
             if len == 0 {
                 return None;
             }
-            // u64 para que el buffer quede alineado a 8.
+            // u64 keeps the buffer aligned to 8.
             let mut buf = vec![0u64; (len as usize).div_ceil(8)];
             let ptr = buf.as_mut_ptr() as *mut SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX;
             GetLogicalProcessorInformationEx(relation, Some(ptr), &mut len).ok()?;
@@ -355,7 +355,7 @@ mod imp {
         }
     }
 
-    // Los offsets de `super::rec` tienen que coincidir con las estructuras reales de Windows.
+    // The offsets of `super::rec` have to match the real Windows structures.
     const _: () = {
         use std::mem::{offset_of, size_of};
         assert!(offset_of!(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Size) == super::rec::SIZE);
@@ -409,7 +409,7 @@ mod imp {
         .unwrap_or_default()
     }
 
-    /// Tiempos por CPU global (grupo * 64 + índice), grupo por grupo.
+    /// Times per global CPU (group * 64 + index), group by group.
     fn cpu_times() -> BTreeMap<u32, CpuTimes> {
         let mut out = BTreeMap::new();
         let groups = unsafe { GetActiveProcessorGroupCount() };
@@ -443,12 +443,12 @@ mod imp {
         out
     }
 
-    /// Módulos de RAM desde la tabla SMBIOS. No necesita permisos de administrador.
+    /// RAM modules from the SMBIOS table. No administrator rights needed.
     fn memory_info() -> MemoryInfo {
         let error = |msg: &str| MemoryInfo::Unavailable {
             reason: MemoryUnavailable::Error(msg.to_string()),
         };
-        // Primera llamada: tamaño; segunda: los datos.
+        // First call: the size; second one: the data.
         let size = unsafe { GetSystemFirmwareTable(RSMB, 0, None) };
         if size == 0 {
             return error("GetSystemFirmwareTable no devolvió la tabla SMBIOS");
@@ -562,7 +562,7 @@ mod tests {
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
-    /// Arma un registro NUMA como lo devuelve GetLogicalProcessorInformationEx.
+    /// Builds a NUMA record as GetLogicalProcessorInformationEx returns it.
     fn record(rel: i32, node: u32, group_count: u16, masks: &[(u16, u64)]) -> Vec<u8> {
         let n = masks.len().max(1);
         let size = 32 + 16 * n;
@@ -580,8 +580,8 @@ mod tests {
     }
 
     #[test]
-    fn registros_formato_nuevo_con_grupos() {
-        // Windows 11: RelationNumaNodeEx (6) con dos grupos en el nodo 0.
+    fn new_format_records_with_groups() {
+        // Windows 11: RelationNumaNodeEx (6) with two groups in node 0.
         let mut buf = record(6, 0, 2, &[(0, 0xFFFF_FFFF_FFFF_FFFF), (1, 0b11)]);
         buf.extend(record(6, 1, 0, &[]));
         let r = parse_numa_records(&buf, true);
@@ -589,8 +589,8 @@ mod tests {
     }
 
     #[test]
-    fn registros_windows_10_solo_groupmask() {
-        // Windows 10: RelationNumaNode (1), GroupCount reservado (basura) → solo GroupMask.
+    fn windows_10_records_only_groupmask() {
+        // Windows 10: RelationNumaNode (1), GroupCount reserved (garbage) → only GroupMask.
         let mut buf = record(1, 0, 0xABCD, &[(0, 0xFFF)]);
         buf.extend(record(1, 1, 0, &[(0, 0)]));
         let r = parse_numa_records(&buf, false);
@@ -598,24 +598,24 @@ mod tests {
     }
 
     #[test]
-    fn registros_truncados_o_raros_no_rompen() {
+    fn truncated_or_odd_records_do_not_break() {
         assert!(parse_numa_records(&[], true).is_empty());
         assert!(parse_numa_records(&[1, 0, 0], true).is_empty());
-        // Size 0 → se corta en vez de quedar en un bucle infinito.
+        // Size 0 → it stops instead of looping forever.
         let mut r = record(6, 0, 1, &[(0, 1)]);
         r[4..8].copy_from_slice(&0u32.to_le_bytes());
         assert!(parse_numa_records(&r, true).len() <= 1);
-        // GroupCount mayor que lo que entra en el registro → solo lo que entra.
+        // GroupCount larger than what fits in the record → only what fits.
         let r = record(6, 0, 40, &[(0, 1)]);
         assert_eq!(parse_numa_records(&r, true), vec![(0, 0, 1)]);
-        // Otros tipos de registro (caché = 2) se ignoran.
+        // Other record types (cache = 2) are ignored.
         let r = record(2, 0, 1, &[(0, 1)]);
         assert!(parse_numa_records(&r, true).is_empty());
     }
 
     #[test]
-    fn nodo_de_solo_memoria_aparece() {
-        // Caso real del autor: nodo 0 con 12 hilos (0xFFF), nodo 1 sin CPUs pero con memoria.
+    fn memory_only_node_shows_up() {
+        // Real case: node 0 with 12 threads (0xFFF), node 1 without CPUs but with memory.
         let nodes = merge_topology(
             1,
             &[(0, 0, 0xFFF)],
@@ -630,13 +630,13 @@ mod tests {
     }
 
     #[test]
-    fn grupos_de_procesadores() {
+    fn processor_groups() {
         let nodes = merge_topology(0, &[(0, 0, 0b1), (0, 1, 0b11)], &[(0, Some(GIB))]);
         assert_eq!(nodes[0].cpus, vec![0, 64, 65]);
     }
 
     #[test]
-    fn nodo_sin_cpus_ni_memoria_se_omite() {
+    fn node_without_cpus_or_memory_is_left_out() {
         let nodes = merge_topology(
             2,
             &[(0, 0, 0xF)],
@@ -646,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn nodo_con_cpus_sin_memoria() {
+    fn node_with_cpus_and_no_memory() {
         let nodes = merge_topology(
             1,
             &[(0, 0, 0xF), (1, 0, 0xF0)],
@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn contadores_en_ingles_ascii() {
+    fn counters_are_in_english() {
         for c in COUNTERS {
             assert!(c.is_ascii(), "{c}");
             assert!(c.starts_with(r"\NUMA Node Memory(*)\"), "{c}");
@@ -666,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn instancias() {
+    fn instances() {
         assert_eq!(instance_node("0"), Some(0));
         assert_eq!(instance_node("12"), Some(12));
         assert_eq!(instance_node("_Total"), None);
@@ -674,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn memoria_desde_contadores() {
+    fn memory_from_counters() {
         let m = mem_from_counters(&[
             Some(32768.0),
             Some(8192.0),
@@ -694,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn nombre_del_sistema() {
+    fn system_name() {
         assert_eq!(
             os_label("Windows 10 Pro", Some("24H2"), Some(26100)),
             "Windows 11 Pro 24H2 (build 26100)"

@@ -1,11 +1,11 @@
-//! Modelo de datos independiente del sistema operativo.
+//! Data model, the same for every operating system.
 //!
-//! Todas las cantidades de memoria están en bytes. Los campos que un sistema no
-//! expone son `Option` y la interfaz los oculta: nunca se inventan valores.
+//! Every amount of memory is in bytes. What a system does not report is an
+//! `Option` that the interface hides: values are never made up.
 
 use serde::Serialize;
 
-/// Índice global de CPU lógica: `grupo * 64 + bit` en Windows, número de CPU en Linux.
+/// Global index of a logical CPU: `group * 64 + bit` on Windows, CPU number on Linux.
 pub type CpuId = u32;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -21,27 +21,27 @@ pub struct Topology {
     pub cpu_model: String,
     pub logical_cpus: u32,
     pub nodes: Vec<Node>,
-    /// Matriz de distancias NUMA (10 = local). Solo Linux.
+    /// NUMA distance matrix (10 = local). Linux only.
     pub distances: Option<Vec<Vec<u32>>>,
-    /// Módulos de RAM instalados (se leen una sola vez, al arrancar).
+    /// Installed RAM modules (read once, at startup).
     pub memory: MemoryInfo,
 }
 
-/// Un slot de memoria según la tabla SMBIOS (tipo 17). Sin números de serie.
+/// A memory slot as the SMBIOS table describes it (type 17). No serial numbers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoryModule {
-    /// Slot, por ejemplo `"DIMM 1"`.
+    /// Slot, such as `"DIMM 1"`.
     pub device_locator: String,
-    /// Banco o canal, por ejemplo `"P0 CHANNEL A"`.
+    /// Bank or channel, such as `"P0 CHANNEL A"`.
     pub bank_locator: String,
-    /// Bytes. `None` = slot vacío (o tamaño desconocido, ver `size_unknown`).
+    /// Bytes. `None` = empty slot (or unknown size, see `size_unknown`).
     pub size: Option<u64>,
-    /// Hay un módulo, pero el firmware no informa su tamaño.
+    /// There is a module, but the firmware does not report its size.
     pub size_unknown: bool,
     pub mem_type: Option<String>,
-    /// Velocidad que el firmware informa como máxima, en MT/s.
+    /// Top speed according to the firmware, in MT/s.
     pub speed_mts: Option<u32>,
-    /// Velocidad a la que corre, en MT/s.
+    /// Speed it runs at, in MT/s.
     pub configured_mts: Option<u32>,
     pub manufacturer: Option<String>,
     pub part_number: Option<String>,
@@ -62,7 +62,7 @@ pub enum MemorySource {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum MemoryUnavailable {
-    /// Linux: la tabla DMI solo la puede leer root.
+    /// Linux: only root can read the DMI table.
     NeedsRoot,
     NotSupported,
     Error(String),
@@ -81,7 +81,7 @@ pub enum MemoryInfo {
 }
 
 impl MemoryInfo {
-    /// Los slots con un módulo instalado; vacío si no se pudieron leer.
+    /// The slots with a module in them; empty if they could not be read.
     pub fn installed(&self) -> Vec<&MemoryModule> {
         match self {
             MemoryInfo::Known { modules, .. } => {
@@ -102,7 +102,7 @@ impl Topology {
 pub struct NodeMem {
     pub total: Option<u64>,
     pub available: u64,
-    /// Caché de archivos (Linux) o lista standby (Windows).
+    /// File cache (Linux) or standby list (Windows).
     pub cached: Option<u64>,
     pub free: Option<u64>,
     pub modified: Option<u64>,
@@ -121,7 +121,7 @@ impl NodeMem {
     }
 }
 
-/// Estadísticas NUMA de Linux, como tasas por segundo.
+/// Linux NUMA statistics, as rates per second.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NumaStat {
     pub hit: f64,
@@ -152,7 +152,7 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// Promedio de uso de las CPUs del nodo que tienen valor; `None` si el nodo no tiene CPUs.
+    /// Average use of the node's CPUs that have a value; `None` if the node has no CPUs.
     pub fn node_cpu_avg(&self, node: &Node) -> Option<f32> {
         let vals: Vec<f32> = self
             .cpus
@@ -189,21 +189,21 @@ mod tests {
     }
 
     #[test]
-    fn used_pct_basico() {
+    fn used_percentage() {
         let m = mem(Some(32 * GIB), 8 * GIB);
         assert_eq!(m.used(), Some(24 * GIB));
         assert_eq!(m.used_pct(), Some(75.0));
     }
 
     #[test]
-    fn used_none_sin_total() {
+    fn no_total_means_no_used() {
         let m = mem(None, 8 * GIB);
         assert_eq!(m.used(), None);
         assert_eq!(m.used_pct(), None);
     }
 
     #[test]
-    fn used_satura_si_available_mayor() {
+    fn used_never_goes_below_zero() {
         let m = mem(Some(4 * GIB), 8 * GIB);
         assert_eq!(m.used(), Some(0));
         assert_eq!(m.used_pct(), Some(0.0));
@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn node_cpu_avg_ignora_none() {
+    fn node_average_skips_missing_values() {
         let s = sample_with(&[(0, Some(10.0)), (1, None), (2, Some(30.0)), (3, Some(99.0))]);
         let n = Node {
             id: 0,
@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn node_cpu_avg_none_si_sin_cpus() {
+    fn node_without_cpus_has_no_average() {
         let s = sample_with(&[(0, Some(10.0))]);
         let n = Node {
             id: 1,
@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn modulos_instalados() {
+    fn installed_modules() {
         let known = MemoryInfo::Known {
             modules: vec![
                 module(Some(16 * GIB), false),
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn used_pct_total_cero_es_none() {
+    fn zero_total_has_no_percentage() {
         let m = mem(Some(0), 0);
         assert_eq!(m.used_pct(), None);
     }
