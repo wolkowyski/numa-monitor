@@ -190,8 +190,8 @@ Options:
     open_folder: "Abrir carpeta", "Open folder";
     recording_to: "Grabando en {path}", "Recording to {path}";
     csv_error:
-        "No se pudo grabar en {err}. Podés elegir otra carpeta en Ajustes.",
-        "Could not record to {err}. You can choose another folder in Settings.";
+        "No se pudo grabar. Elegí otra carpeta en Ajustes. {err}",
+        "Could not record. Choose another folder in Settings. {err}";
     stale: "Sin datos nuevos desde hace {s}\u{a0}s", "No new data for {s}\u{a0}s";
     waiting: "Leyendo los nodos…", "Reading the nodes…";
     read_error: "No se pudo leer: {err}", "Could not read: {err}";

@@ -40,6 +40,7 @@ const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
 const FULL_SIZE: Vec2 = vec2(1000.0, 740.0);
 const MIN_FULL_SIZE: Vec2 = vec2(760.0, 480.0);
 const MINI_WIDTH: f32 = 380.0;
+const MIN_MINI_SIZE: Vec2 = vec2(MINI_WIDTH, 120.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -57,7 +58,7 @@ pub fn run_gui(
 ) -> anyhow::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(FULL_SIZE)
-        .with_min_inner_size(vec2(MINI_WIDTH, 120.0))
+        .with_min_inner_size(MIN_MINI_SIZE)
         .with_title(texts(lang.unwrap_or_else(detect_lang)).app_title)
         .with_app_id("numa-monitor");
     let icon = include_bytes!("../../assets/icon.png");
@@ -91,6 +92,7 @@ fn native_renderer(r: Renderer) -> eframe::Renderer {
 struct Window {
     title: &'static str,
     on_top: bool,
+    mini: bool,
     theme: ThemePreference,
 }
 
@@ -166,11 +168,12 @@ impl App {
         }
     }
 
-    /// Title, theme and "always on top", when they change.
+    /// Title, theme, smallest size and "always on top", when they change.
     fn update_window(&mut self, ctx: &egui::Context, t: &Texts) {
         let wanted = Window {
             title: t.app_title,
             on_top: self.settings.always_on_top || self.settings.mini,
+            mini: self.settings.mini,
             theme: self.settings.theme,
         };
         if self.window == Some(wanted) {
@@ -179,6 +182,11 @@ impl App {
         self.window = Some(wanted);
         ctx.set_theme(wanted.theme);
         ctx.send_viewport_cmd(ViewportCommand::Title(wanted.title.into()));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(if wanted.mini {
+            MIN_MINI_SIZE
+        } else {
+            MIN_FULL_SIZE
+        }));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(if wanted.on_top {
             WindowLevel::AlwaysOnTop
         } else {
@@ -595,6 +603,9 @@ fn open_folder(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{MemoryInfo, MemoryUnavailable};
+    use crate::provider::demo::DemoProvider;
+    use crate::provider::NumaProvider;
     use eframe::egui::{pos2, Event, Pos2, RawInput, Rect, Shape};
 
     /// Draws a frame without a window and returns the texts in it.
@@ -673,6 +684,93 @@ mod tests {
         app.set_mini(&ctx, false);
         let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
         assert!(texts.contains(&"Record CSV".to_string()));
+    }
+
+    /// A machine made up for a test.
+    struct Fixed(Topology, Sample);
+
+    impl NumaProvider for Fixed {
+        fn topology(&self) -> anyhow::Result<Topology> {
+            Ok(self.0.clone())
+        }
+        fn sample(&mut self) -> anyhow::Result<Sample> {
+            Ok(self.1.clone())
+        }
+    }
+
+    fn machine(profile: DemoProfile) -> (Topology, Sample) {
+        let mut p = DemoProvider::new(profile, 1);
+        (p.topology().unwrap(), p.sample().unwrap())
+    }
+
+    #[test]
+    fn odd_machines_draw_in_every_view() {
+        // Windows without its counters: only the available memory is known.
+        let (topo, mut no_totals) = machine(DemoProfile::Mixed);
+        for n in &mut no_totals.nodes {
+            n.mem.total = None;
+            n.mem.cached = None;
+            n.mem.free = None;
+        }
+        let no_totals = (topo, no_totals);
+
+        // Cores without memory, and a node that never sent a sample.
+        let mut uneven = machine(DemoProfile::Server);
+        uneven.0.nodes[1].has_memory = false;
+        uneven.1.nodes[1].mem.total = Some(0);
+        uneven.1.nodes.remove(3);
+
+        // 384 threads, 1.5 TiB per node and 24 modules, some of them without data.
+        let mut huge = machine(DemoProfile::Server);
+        for (i, n) in huge.0.nodes.iter_mut().enumerate() {
+            let first = i as u32 * 96;
+            n.cpus = (first..first + 96).collect();
+        }
+        for n in &mut huge.1.nodes {
+            n.mem.total = Some(1536 * crate::model::GIB);
+        }
+        if let MemoryInfo::Known { modules, .. } = &mut huge.0.memory {
+            *modules = modules.iter().cycle().take(24).cloned().collect();
+            modules[0].size = None;
+            modules[0].size_unknown = true;
+            modules[1].size = None;
+            modules[2].bank_locator = String::new();
+        }
+
+        // Memory listed before the cores that use it, and a table that cannot be read.
+        let mut backwards = machine(DemoProfile::Mixed);
+        backwards.0.nodes.reverse();
+        backwards.0.distances = None;
+        backwards.0.memory = MemoryInfo::Unavailable {
+            reason: MemoryUnavailable::NeedsRoot,
+        };
+
+        for (topo, sample) in [no_totals, uneven, huge, backwards] {
+            let ctx = egui::Context::default();
+            let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
+            let open = move || -> anyhow::Result<Box<dyn NumaProvider>> {
+                Ok(Box::new(Fixed(topo, sample)))
+            };
+            app.sampler = Sampler::start(open, 60_000, || {});
+            while app.sampler.state().latest.is_none() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            for tab in [
+                Tab::Nodes,
+                Tab::History,
+                Tab::Modules,
+                Tab::Programs,
+                Tab::Traffic,
+            ] {
+                app.tab = tab;
+                for size in [FULL_SIZE, MIN_FULL_SIZE] {
+                    let texts = frame(&ctx, &mut app, size, pos2(420.0, 220.0));
+                    assert!(texts.len() > 10, "{:?}", tab as u8);
+                }
+            }
+            app.set_mini(&ctx, true);
+            frame(&ctx, &mut app, vec2(MINI_WIDTH, 200.0), pos2(1.0, 1.0));
+        }
     }
 
     #[test]

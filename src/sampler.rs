@@ -19,7 +19,8 @@ pub struct State {
     /// `None` until the provider opens. If it stays so, `error` says why.
     pub topology: Option<Arc<Topology>>,
     pub latest: Option<Arc<Sample>>,
-    pub history: History,
+    /// Shared with the frame being drawn; the sampler only copies it if one is using it.
+    pub history: Arc<History>,
     /// Why the last reading failed, if it did. The next good one clears it.
     pub error: Option<String>,
     /// File being recorded, if there is one.
@@ -56,7 +57,7 @@ impl Sampler {
             state: Mutex::new(State {
                 topology: None,
                 latest: None,
-                history: History::new(HISTORY_SECS),
+                history: Arc::new(History::new(HISTORY_SECS)),
                 error: None,
                 csv_path: None,
                 csv_error: None,
@@ -164,9 +165,10 @@ fn run(
 }
 
 fn record(state: &mut State, topology: &Topology, sample: &Arc<Sample>, t: f64) {
+    let history = Arc::make_mut(&mut state.history);
     for n in &sample.nodes {
         let node = topology.node(n.node);
-        state.history.push(
+        history.push(
             n.node,
             Point {
                 t,
@@ -175,7 +177,7 @@ fn record(state: &mut State, topology: &Topology, sample: &Arc<Sample>, t: f64) 
             },
         );
     }
-    state.history.track_peaks(sample);
+    history.track_peaks(sample);
     state.latest = Some(sample.clone());
     state.error = None;
 }

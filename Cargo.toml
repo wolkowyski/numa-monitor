@@ -2,6 +2,7 @@
 name = "numa-monitor"
 version = "2.0.0"
 edition = "2021"
+rust-version = "1.95"
 description = "Live NUMA nodes, with the RAM, CPU and programs of each one, for Windows and Linux"
 license = "MIT"
 authors = ["Braian Wolkowyski"]

@@ -135,11 +135,23 @@ fn sticks(
             before = 0;
             if !m.bank_locator.is_empty() {
                 ui.add_space(8.0);
-                title(ui, m.bank_locator.clone());
+                title(ui, channel_name(t, m));
             }
         }
         stick(ui, t, m, &colors, size, before);
         before += m.size.unwrap_or(0);
+    }
+}
+
+/// `Channel A` for the only socket of a PC; anything else, as the firmware says it.
+fn channel_name(t: &Texts, m: &MemoryModule) -> String {
+    let channel = channel_of(&m.bank_locator);
+    match channel
+        .as_deref()
+        .and_then(|c| c.strip_prefix("P0 CHANNEL "))
+    {
+        Some(letter) => format!("{} {letter}", t.mem_col_channel),
+        None => m.bank_locator.clone(),
     }
 }
 

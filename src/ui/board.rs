@@ -86,16 +86,18 @@ impl Board<'_> {
                 Sense::hover(),
             );
             let cpu = Rect::from_min_size(rect.min, vec2(cpu_w, rect.height()));
-            let chips = chips(node);
             let bank = Rect::from_min_size(
                 pos2(rect.left() + bank_x, rect.top()),
-                vec2(chips.div_ceil(rows) as f32 * pitch - GAP, rect.height()),
+                vec2(
+                    chips(node).div_ceil(rows) as f32 * pitch - GAP,
+                    rect.height(),
+                ),
             );
             let pointer = response.hover_pos();
             let mut hovered = self.cores(ui, node, cpu, pointer);
             if let Some(mem) = mem {
                 let chip_rect = vec2(pitch - GAP, chip_h);
-                self.bank(ui, node, mem, bank.min, chip_rect, size, chips);
+                self.bank(ui, node, mem, bank.min, chip_rect, size);
             }
             if let Some(mem) = mem.filter(|_| pointer.is_some_and(|pos| bank.contains(pos))) {
                 hovered = Some(self.memory_lines(node, mem).join("\n"));
@@ -266,7 +268,6 @@ impl Board<'_> {
         hovered
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn bank(
         &self,
         ui: &Ui,
@@ -275,13 +276,12 @@ impl Board<'_> {
         origin: Pos2,
         chip_rect: egui::Vec2,
         size: u64,
-        chips: u64,
     ) {
         let color = Palette::of(ui).node(node.id);
         let rows = self.rows(node);
         let used = mem.used().unwrap_or(0);
         let with_cache = used + mem.cached.unwrap_or(0);
-        for i in 0..chips {
+        for i in 0..mem.total.unwrap_or(0).div_ceil(size) {
             let at = vec2(
                 (i / rows) as f32 * (chip_rect.x + GAP),
                 (i % rows) as f32 * (chip_rect.y + GAP),
