@@ -1,40 +1,42 @@
-"""Genera assets/icon.png (256x256) y assets/icon.ico.
-Dibujo: un chip con dos bloques de memoria de distinto tamaño (los dos nodos NUMA)."""
-import os
+"""Draws assets/icon.png (256 x 256) and assets/icon.ico.
+
+Mixed RAM on a green board: node 0 has two rows of chips, one per channel, and node 1 only
+one, half as much memory. The colors are the ones of the window.
+"""
+from pathlib import Path
+
 from PIL import Image, ImageDraw
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-S = 1024  # se dibuja grande y se achica para que quede suave
+HERE = Path(__file__).parent
+SIZE = 1024  # drawn large and scaled down, so the edges are smooth
+GROUND, SOCKET, SILK = "#0F2A21", "#345E4E", "#ECF1E8"
+GOLD, BLUE = "#E0A91B", "#3C9BD6"
 
 
 def draw():
-    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle([40, 40, S - 40, S - 40], radius=200, fill=(24, 28, 38, 255))
-    # chip central
-    cx0, cy0, cx1, cy1 = 300, 330, 724, 754
-    for i in range(5):  # patitas
-        x = cx0 + 50 + i * 75
-        d.rectangle([x, cy1, x + 36, cy1 + 70], fill=(150, 160, 175, 255))
-    d.rounded_rectangle([cx0, cy0, cx1, cy1], radius=40, fill=(70, 78, 95, 255))
-    d.rounded_rectangle([cx0 + 60, cy0 + 60, cx1 - 60, cy1 - 60], radius=24, fill=(110, 120, 140, 255))
-    # nodo 0 (grande, azul) y nodo 1 (chico, naranja)
-    d.rounded_rectangle([150, 130, 610, 270], radius=30, fill=(76, 154, 255, 255))
-    d.rounded_rectangle([650, 130, 874, 270], radius=30, fill=(242, 140, 40, 255))
-    for x in range(190, 590, 60):
-        d.rectangle([x, 165, x + 30, 235], fill=(30, 70, 140, 255))
-    for x in range(690, 850, 60):
-        d.rectangle([x, 165, x + 30, 235], fill=(130, 70, 15, 255))
-    # conexiones a cada nodo
-    d.rectangle([370, 270, 400, 330], fill=(76, 154, 255, 255))
-    d.rectangle([745, 270, 775, 330], fill=(242, 140, 40, 255))
-    d.rectangle([640, 300, 775, 330], fill=(242, 140, 40, 255))
-    return im
+    image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    d.rounded_rectangle([24, 24, 1000, 1000], radius=190, fill=GROUND)
+
+    def chips(top, rows, color):
+        for column in range(3):
+            for row in range(rows):
+                x, y = 400 + column * 162, top + row * 162
+                d.rounded_rectangle([x, y, x + 136, y + 136], radius=24, fill=color)
+
+    # The socket, with the mark of pin 1.
+    d.rounded_rectangle([118, 220, 304, 518], radius=30, fill=SOCKET)
+    d.polygon([(142, 244), (200, 244), (142, 302)], fill=SILK)
+    # A trace per channel: two for node 0 and one for node 1.
+    d.rectangle([304, 275, 400, 301], fill=GOLD)
+    d.rectangle([304, 437, 400, 463], fill=GOLD)
+    d.line([(211, 518), (211, 699), (248, 736), (400, 736)], fill=BLUE, width=26, joint="curve")
+    chips(220, 2, GOLD)
+    chips(668, 1, BLUE)
+    return image
 
 
 if __name__ == "__main__":
-    big = draw()
-    png = big.resize((256, 256), Image.LANCZOS)
-    png.save(os.path.join(HERE, "icon.png"))
-    png.save(os.path.join(HERE, "icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    print("icon.png e icon.ico listos")
+    icon = draw().resize((256, 256), Image.LANCZOS)
+    icon.save(HERE / "icon.png", optimize=True)
+    icon.save(HERE / "icon.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])

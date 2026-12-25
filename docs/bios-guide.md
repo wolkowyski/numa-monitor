@@ -1,44 +1,47 @@
-# Guía de BIOS: dónde están las opciones NUMA
+# BIOS guide: where the NUMA options are
 
-Los nombres y los menús cambian según el fabricante de la placa y la versión de la BIOS. Esta guía indica qué
-buscar y dónde suele estar. **Antes de tocar nada, guardá tu configuración actual en un perfil de la BIOS**,
-así podés volver atrás en un clic.
+**English** | [Español](bios-guide.es.md)
 
-## AMD con RAM mezclada (Ryzen AM5/AM4)
+Names and menus change with the maker of the board and the BIOS version. This guide says what to look for and
+where it usually is. **Before touching anything, save your current settings to a BIOS profile**, so you can go
+back in one click.
 
-Caso típico: un módulo de 32 GB y otro de 16 GB. La parte que comparten los dos módulos funciona en doble canal
-y el resto en un solo canal.
+## AMD with mixed RAM (Ryzen AM5 and AM4)
 
-- **Opción:** `Mixed DIMM config extended NUMA domain`
-- **Dónde suele estar:** `Settings → AMD CBS → SOC Miscellaneous Control` (Gigabyte) o un menú `AMD CBS`
-  equivalente en otras marcas.
-- **Valor:** `Enabled`.
-- **Resultado esperado:** dos nodos. El nodo 0 tiene todos los núcleos y la memoria en doble canal, y el nodo 1
-  es de **solo memoria**, con la zona de un canal.
+The typical case: a 32 GB module and a 16 GB one. The part both modules share runs in dual channel and the rest in
+single channel.
 
-Monitor NUMA debería mostrar: *"NUMA activo: el nodo 1 es de solo memoria"*.
+- **Option:** `Mixed DIMM config extended NUMA domain`
+- **Where it usually is:** `Settings → AMD CBS → SOC Miscellaneous Control` (Gigabyte and MSI), or a similar `AMD CBS`
+  menu on other brands.
+- **Value:** `Enabled`.
+- **Expected result:** two nodes. Node 0 has all the cores and the dual-channel memory; node 1 is **memory-only**,
+  with the single-channel part.
 
-## AMD Threadripper y EPYC
+NUMA Monitor should say: *"NUMA active: node 1 is memory-only"*.
 
-- **Opción:** `NUMA nodes per socket` (NPS): `NPS0`, `NPS1`, `NPS2` o `NPS4`.
-- **Dónde suele estar:** `AMD CBS → DF Common Options → Memory Addressing`.
-- `NPS1` es un nodo por socket. `NPS2` y `NPS4` dividen el procesador en 2 o 4 nodos, cada uno con sus núcleos
-  y sus canales de memoria.
-- Algunas placas tienen además `ACPI SRAT L3 Cache as NUMA Domain`, que crea un nodo por cada bloque de caché L3.
+## AMD Threadripper and EPYC
 
-## Intel Xeon (y algunos Core de servidor)
+- **Option:** `NUMA nodes per socket` (NPS): `NPS0`, `NPS1`, `NPS2` or `NPS4`.
+- **Where it usually is:** `AMD CBS → DF Common Options → Memory Addressing`.
+- `NPS1` is one node per socket. `NPS2` and `NPS4` split the processor into 2 or 4 nodes, each one with its own
+  cores and memory channels.
+- Some boards also have `ACPI SRAT L3 Cache as NUMA Domain`, which makes a node of each L3 cache block.
 
-- **Opción:** `Sub-NUMA Clustering` (SNC), con valores `SNC2` o `SNC4`.
-- **Dónde suele estar:** `Socket Configuration → Uncore Configuration` o `Memory Configuration`.
+## Intel Xeon (and some server Core)
 
-## Servidores de varios sockets
+- **Option:** `Sub-NUMA Clustering` (SNC), with values `SNC2` or `SNC4`.
+- **Where it usually is:** `Socket Configuration → Uncore Configuration` or `Memory Configuration`.
 
-- **Opción:** `Node Interleaving` o `Memory Interleaving`.
-- Con **Disabled**, el sistema ve un nodo por socket. Con **Enabled**, la memoria se mezcla y se ve un solo nodo.
+## Servers with several sockets
 
-## Si sigue apareciendo un solo nodo
+- **Option:** `Node Interleaving` or `Memory Interleaving`.
+- With **Disabled**, the system sees a node per socket. With **Enabled**, the memory is mixed and there is a single
+  node.
 
-- Verificá que guardaste con **Save & Exit** (F10 en muchas placas).
-- Algunas opciones solo aparecen en el **modo avanzado** de la BIOS (F2 en Gigabyte).
-- Con RAM mezclada, la opción solo tiene sentido si los módulos son de distinto tamaño.
-- Si tu placa no tiene ninguna de estas opciones, el equipo funciona con un solo nodo y no hay nada que activar.
+## If there is still a single node
+
+- Check that you left with **Save & Exit** (F10 on many boards).
+- Some options only show up in the **advanced mode** of the BIOS (F2 on Gigabyte).
+- With mixed RAM, the option only makes sense if the modules have different sizes.
+- If your board has none of these options, the machine works with a single node and there is nothing to enable.

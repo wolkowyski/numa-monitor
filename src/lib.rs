@@ -1,4 +1,4 @@
-//! Monitor NUMA: nodos NUMA, RAM y CPU por nodo, para Windows y Linux.
+//! NUMA Monitor: NUMA nodes with the RAM and CPU of each one, for Windows and Linux.
 
 pub mod channels;
 pub mod cli;
@@ -8,6 +8,7 @@ pub mod diagnose;
 pub mod history;
 pub mod i18n;
 pub mod model;
+pub mod programs;
 pub mod provider;
 pub mod report;
 pub mod sampler;

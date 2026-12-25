@@ -1,6 +1,6 @@
-//! Incrusta el ícono y los datos de versión en el .exe de Windows.
-//! `build.rs` corre en la máquina que compila: solo se hace cuando esa máquina es
-//! Windows y el destino también (en Linux no hace nada).
+//! Embeds the icon and the version data in the Windows .exe.
+//! `build.rs` runs on the machine that compiles: it only acts when that machine is
+//! Windows and so is the target (on Linux it does nothing).
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");

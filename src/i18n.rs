@@ -1,7 +1,6 @@
-//! Textos de la app en español e inglés.
+//! The texts of the app, in Spanish and English.
 //!
-//! `Texts` se arma con una macro para que el compilador exija cada texto en los
-//! dos idiomas y para poder recorrerlos todos en los tests.
+//! Each entry has both languages side by side: the compiler rejects one without the other.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,465 +10,18 @@ pub enum Lang {
     En,
 }
 
-/// Idioma a partir de un locale tipo `es-AR` o `en_US.UTF-8`.
-pub fn lang_from_locale(locale: &str) -> Lang {
-    if locale
-        .get(..2)
-        .is_some_and(|p| p.eq_ignore_ascii_case("es"))
-    {
-        Lang::Es
-    } else {
-        Lang::En
+/// Language from a locale such as `es-AR` or `en_US.UTF-8`.
+fn lang_from_locale(locale: &str) -> Lang {
+    match locale.get(..2) {
+        Some(code) if code.eq_ignore_ascii_case("es") => Lang::Es,
+        _ => Lang::En,
     }
 }
 
-/// Idioma del sistema: español si el locale empieza con `es`, si no inglés.
+/// Language of the system: Spanish if the locale starts with `es`, English otherwise.
 pub fn detect_lang() -> Lang {
-    sys_locale::get_locale()
-        .map(|l| lang_from_locale(&l))
-        .unwrap_or(Lang::En)
+    sys_locale::get_locale().map_or(Lang::En, |l| lang_from_locale(&l))
 }
-
-macro_rules! texts {
-    ($($field:ident),* $(,)?) => {
-        pub struct Texts {
-            $(pub $field: &'static str,)*
-        }
-
-        impl Texts {
-            /// Todos los textos, para los tests.
-            pub fn all(&self) -> Vec<(&'static str, &'static str)> {
-                vec![$((stringify!($field), self.$field),)*]
-            }
-        }
-    };
-}
-
-texts! {
-    verdict_memory_only_one,
-    verdict_memory_only_many,
-    verdict_memory_only_detail,
-    verdict_multi,
-    verdict_multi_detail,
-    verdict_single,
-    verdict_single_detail,
-    warn_cpus_no_memory,
-    warn_cpus_no_memory_detail,
-    report_title,
-    label_os,
-    label_cpu,
-    label_threads,
-    label_verdict,
-    label_node,
-    label_nodes,
-    col_threads,
-    col_total,
-    col_used,
-    col_available,
-    col_cached,
-    label_distances,
-    memory_only,
-    generated_by,
-    col_cpu,
-    cli_help,
-    cli_unknown_arg,
-    cli_error,
-    app_title,
-    tab_summary,
-    tab_history,
-    tab_topology,
-    tab_numastat,
-    copy_report,
-    copied,
-    interval,
-    always_on_top,
-    record_csv,
-    stop_csv,
-    csv_folder,
-    open_folder,
-    recording_to,
-    csv_error,
-    updated_ago,
-    waiting,
-    read_error,
-    start_error,
-    legend_used,
-    legend_cache,
-    legend_free,
-    legend_modified,
-    legend_available,
-    threads_n,
-    cpu_avg,
-    cpu_tooltip,
-    memory_only_card,
-    total_unknown,
-    settings,
-    language,
-    lang_auto,
-    theme,
-    theme_dark,
-    theme_light,
-    history_window,
-    minutes_n,
-    about,
-    project_page,
-    detail_show,
-    detail_hide,
-    chart_mem,
-    chart_cpu,
-    chart_x,
-    chart_show,
-    collecting,
-    topo_memory,
-    topo_threads,
-    topo_hint,
-    distances_hint,
-    no_distances,
-    numastat_intro,
-    ns_hit,
-    ns_hit_help,
-    ns_miss,
-    ns_miss_help,
-    ns_other,
-    ns_other_help,
-    ns_local,
-    ns_local_help,
-    start_error_hint,
-    unknown,
-    live_all_fast,
-    live_mem_only_in_use,
-    live_cpu_full,
-    live_spilling,
-    live_spilling_detail,
-    live_mixed_numa_off,
-    live_mixed_numa_off_detail,
-    live_even,
-    live_one_channel,
-    live_busiest,
-    live_desc_single_channel,
-    live_desc_memory_only,
-    mem_title,
-    mem_empty,
-    mem_size_unknown,
-    mem_split,
-    mem_needs_root,
-    mem_not_supported,
-    mem_error,
-    mem_col_slot,
-    mem_col_channel,
-    mem_col_size,
-    mem_col_type,
-    mem_col_speed,
-    mem_col_maker,
-    mem_col_model,
-    tab_memory,
-    mem_expl_split,
-    mem_expl_numa_off,
-    mem_expl_mismatch,
-    mem_expl_cannot_check,
-    mem_expl_even,
-    mem_expl_one_channel,
-    mem_expl_many,
-    mem_expl_unrecognized,
-    legend_dual,
-    legend_single,
-    mem_source_smbios,
-    mem_source_udev,
-    mem_source_demo,
-    mem_speed_max,
-}
-
-pub const ES: Texts = Texts {
-    verdict_memory_only_one: "NUMA activo: el nodo {nodes} es de solo memoria",
-    verdict_memory_only_many: "NUMA activo: los nodos {nodes} son de solo memoria",
-    verdict_memory_only_detail: "El sistema ve {n} nodos. Los nodos de solo memoria no tienen núcleos propios: es lo típico de la RAM mezclada (por ejemplo 32 + 16 GB) con la opción de BIOS activada. El sistema usa primero la memoria del nodo con núcleos, que es la más rápida, y deja la otra para cuando haga falta.",
-    verdict_multi: "NUMA activo: {n} nodos con CPU y memoria",
-    verdict_multi_detail: "Cada nodo tiene sus propios núcleos y su propia memoria. Es lo típico de servidores de varios sockets, de Threadripper/EPYC con NPS y de Intel con SNC.",
-    verdict_single: "El sistema ve un solo nodo",
-    verdict_single_detail: "La opción NUMA está desactivada o tu equipo no la tiene. Para activarla, buscá en la BIOS \"Mixed DIMM config extended NUMA domain\" (AMD con RAM mezclada), \"NPS\" (Threadripper/EPYC) o \"SNC\" (Intel), o desactivá \"Node interleaving\" (servidores).",
-    warn_cpus_no_memory: "Nodos con núcleos pero sin memoria: {nodes}",
-    warn_cpus_no_memory_detail: "Es una configuración poco común: puede ser un módulo de RAM que no se detectó o una opción de BIOS que separa núcleos sin memoria. Esos núcleos siempre usan la memoria de otro nodo, que es más lenta.",
-    report_title: "Reporte de Monitor NUMA",
-    label_os: "Sistema",
-    label_cpu: "Procesador",
-    label_threads: "Hilos lógicos",
-    label_verdict: "Veredicto",
-    label_node: "Nodo",
-    label_nodes: "Nodos",
-    col_threads: "Hilos",
-    col_total: "Total",
-    col_used: "En uso",
-    col_available: "Disponible",
-    col_cached: "Caché",
-    label_distances: "Distancias NUMA (10 = local)",
-    memory_only: "solo memoria",
-    generated_by: "Generado por Monitor NUMA",
-    col_cpu: "CPU prom.",
-    cli_help: "Monitor NUMA: nodos NUMA, RAM y CPU por nodo en vivo.
-
-Uso: numa-monitor [opciones]
-
-Sin opciones abre la ventana.
-
-Opciones:
-  --report            Imprime un reporte de la PC y sale
-  --report --json     Lo mismo, en JSON
-  --demo[=perfil]     Usa datos simulados: mixed (por defecto), single, server
-  --renderer=wgpu     Windows: dibuja con DirectX 12 en vez de OpenGL
-  -V, --version       Muestra la versión
-  -h, --help          Muestra esta ayuda",
-    cli_unknown_arg: "Argumento desconocido: {arg}",
-    cli_error: "Error",
-    app_title: "Monitor NUMA",
-    tab_summary: "Resumen",
-    tab_history: "Historial",
-    tab_topology: "Topología",
-    tab_numastat: "Estadísticas NUMA",
-    copy_report: "Copiar reporte",
-    copied: "¡Copiado! Pegalo en un foro o issue",
-    interval: "Intervalo",
-    always_on_top: "Siempre visible",
-    record_csv: "Grabar CSV",
-    stop_csv: "Detener grabación",
-    csv_folder: "Carpeta",
-    open_folder: "Abrir carpeta",
-    recording_to: "Grabando en {path}",
-    csv_error: "No se pudo grabar el CSV: {err}",
-    updated_ago: "Actualizado hace {s} s",
-    waiting: "Esperando la primera medición…",
-    read_error: "Error al leer los datos: {err}",
-    start_error: "No se pudo iniciar el monitor",
-    legend_used: "en uso",
-    legend_cache: "caché",
-    legend_free: "libre",
-    legend_modified: "modificada",
-    legend_available: "disponible",
-    threads_n: "{n} hilos",
-    cpu_avg: "Promedio",
-    cpu_tooltip: "CPU {n}: {pct}",
-    memory_only_card: "Nodo de solo memoria: no tiene núcleos propios. Los programas lo usan cuando se llena la memoria del nodo con núcleos.",
-    total_unknown: "El sistema no informa el total de este nodo",
-    settings: "Ajustes",
-    language: "Idioma",
-    lang_auto: "Automático (del sistema)",
-    theme: "Tema",
-    theme_dark: "Oscuro",
-    theme_light: "Claro",
-    history_window: "Ventana del historial",
-    minutes_n: "{n} min",
-    about: "Hecho por Braian Wolkowyski · licencia MIT",
-    project_page: "Página del proyecto",
-    detail_show: "Ver explicación",
-    detail_hide: "Ocultar explicación",
-    chart_mem: "Uso de RAM por nodo (%)",
-    chart_cpu: "Uso de CPU por nodo (%)",
-    chart_x: "segundos",
-    chart_show: "Mostrar",
-    collecting: "Juntando datos…",
-    topo_memory: "Memoria",
-    topo_threads: "Hilos",
-    topo_hint: "Cada recuadro es un nodo NUMA: sus hilos de CPU y la memoria que tiene cerca. Los nodos con borde punteado son de solo memoria.",
-    distances_hint: "10 es el acceso a la memoria del propio nodo. Cuanto más alto el número, más lento es llegar a esa memoria.",
-    no_distances: "Windows no informa las distancias entre nodos.",
-    numastat_intro: "Cómo reparte Linux la memoria entre nodos, por segundo. Si casi todo es local, los programas están usando la memoria más cercana.",
-    ns_hit: "Aciertos/s",
-    ns_hit_help: "Memoria que se pidió en este nodo y se consiguió en este nodo.",
-    ns_miss: "Fallos/s",
-    ns_miss_help: "Memoria que se quiso en otro nodo pero terminó acá porque allá no había lugar.",
-    ns_other: "De otro nodo/s",
-    ns_other_help: "Memoria de este nodo usada por procesos que corren en otro nodo.",
-    ns_local: "% local",
-    ns_local_help: "Parte de la memoria de este nodo que usan procesos del propio nodo.",
-    start_error_hint: "Si estás en una máquina virtual o por escritorio remoto, puede faltar aceleración gráfica. El reporte por consola funciona igual: numa-monitor --report",
-    unknown: "Desconocido",
-    live_all_fast: "Ahora: todo entra en la RAM rápida (nodo {cpu_node} al {pct}). El nodo {mem_node} tiene {used} en uso.",
-    live_mem_only_in_use: "Ahora: nodo {cpu_node} al {pct}. El nodo {mem_node}, {mem_desc}, tiene {used} en uso.",
-    live_cpu_full: "Ahora: el nodo {cpu_node} está casi lleno ({pct}), pero todavía no usa el nodo {mem_node}.",
-    live_spilling: "Ahora: el nodo {cpu_node} está casi lleno ({pct}) y los programas ya usan {used} del nodo {mem_node}, {mem_desc}.",
-    live_spilling_detail: "El sistema usa primero la memoria del nodo {cpu_node} y pasa al nodo {mem_node} cuando se llena. Es normal con muchos programas abiertos; si pasa mientras jugás, cerrá lo que no uses.",
-    live_mixed_numa_off: "Tenés RAM mezclada ({small} + {large}) y NUMA desactivado: {dual} corren en doble canal y {single} en un solo canal.",
-    live_mixed_numa_off_detail: "Algunas placas permiten separar la parte de un solo canal como un nodo NUMA aparte, para que el sistema use primero la rápida. En placas AMD AM5 la opción se llama \"Mixed DIMM config extended NUMA domain\".",
-    live_even: "Tu RAM es pareja: toda corre en doble canal y no hace falta NUMA.",
-    live_one_channel: "Toda la RAM está en un solo canal. Con un módulo en cada canal rendiría más.",
-    live_busiest: "Ahora: el nodo más cargado es el {node} ({pct}).",
-    live_desc_single_channel: "de un solo canal",
-    live_desc_memory_only: "de solo memoria",
-    mem_title: "Módulos de RAM",
-    mem_empty: "vacío",
-    mem_size_unknown: "tamaño desconocido",
-    mem_split: "Doble canal: {dual} · Un solo canal: {single}",
-    mem_needs_root: "Linux solo deja leer los módulos de RAM a root. Para verlos: sudo numa-monitor --report",
-    mem_not_supported: "Este sistema no informa los módulos de RAM.",
-    mem_error: "No se pudieron leer los módulos de RAM: {err}",
-    mem_col_slot: "Slot",
-    mem_col_channel: "Canal",
-    mem_col_size: "Tamaño",
-    mem_col_type: "Tipo",
-    mem_col_speed: "Velocidad",
-    mem_col_maker: "Fabricante",
-    mem_col_model: "Modelo",
-    tab_memory: "Memoria",
-    mem_expl_split: "De tus {total}, {dual} corren en doble canal y forman el nodo {cpu_node}, junto con los núcleos. Los {single} que sobran del canal más grande corren en un solo canal y forman el nodo {mem_node}, de solo memoria. El sistema usa primero el nodo {cpu_node}, que es el más rápido.",
-    mem_expl_numa_off: "{dual} corren en doble canal y {single} en un solo canal. Con NUMA desactivado el sistema ve todo como un solo bloque y no sabe cuál parte es la rápida.",
-    mem_expl_cannot_check: "Por los módulos, {dual} deberían correr en doble canal y {single} en un solo canal, pero no se pudo comparar con los nodos porque el sistema no informa su tamaño.",
-    mem_expl_mismatch: "Por los módulos, {dual} deberían correr en doble canal y {single} en un solo canal, pero los nodos que ve el sistema no coinciden con ese reparto, así que no se afirma cuál nodo es cuál.",
-    mem_expl_even: "Los dos canales tienen la misma capacidad, así que toda la RAM ({total}) corre en doble canal.",
-    mem_expl_one_channel: "Todos los módulos están en el mismo canal: la RAM corre en un solo canal.",
-    mem_expl_many: "Hay módulos en más de dos canales. El reparto entre doble canal y un solo canal solo se calcula con dos.",
-    mem_expl_unrecognized: "Esta placa nombra los canales de una forma que la app todavía no interpreta con seguridad, así que muestra los módulos tal cual, sin sacar conclusiones.",
-    legend_dual: "doble canal",
-    legend_single: "un solo canal",
-    mem_source_smbios: "Fuente: tabla SMBIOS del firmware",
-    mem_source_udev: "Fuente: base de datos de udev",
-    mem_source_demo: "Fuente: datos simulados (demo)",
-    mem_speed_max: "máx. {v}",
-};
-
-pub const EN: Texts = Texts {
-    verdict_memory_only_one: "NUMA active: node {nodes} is memory-only",
-    verdict_memory_only_many: "NUMA active: nodes {nodes} are memory-only",
-    verdict_memory_only_detail: "The system sees {n} nodes. Memory-only nodes have no cores of their own: this is typical of mixed RAM (for example 32 + 16 GB) with the BIOS option enabled. The system fills the memory of the node with cores first, which is the fastest, and keeps the rest for when it is needed.",
-    verdict_multi: "NUMA active: {n} nodes with CPU and memory",
-    verdict_multi_detail: "Each node has its own cores and its own memory. This is typical of multi-socket servers, Threadripper/EPYC with NPS and Intel with SNC.",
-    verdict_single: "The system sees a single node",
-    verdict_single_detail: "NUMA is disabled or your machine does not support it. To enable it, look in the BIOS for \"Mixed DIMM config extended NUMA domain\" (AMD with mixed RAM), \"NPS\" (Threadripper/EPYC) or \"SNC\" (Intel), or disable \"Node interleaving\" (servers).",
-    warn_cpus_no_memory: "Nodes with cores but no memory: {nodes}",
-    warn_cpus_no_memory_detail: "This is an unusual setup: a RAM module may not have been detected, or a BIOS option splits cores without memory. Those cores always use another node's memory, which is slower.",
-    report_title: "NUMA Monitor report",
-    label_os: "System",
-    label_cpu: "Processor",
-    label_threads: "Logical threads",
-    label_verdict: "Verdict",
-    label_node: "Node",
-    label_nodes: "Nodes",
-    col_threads: "Threads",
-    col_total: "Total",
-    col_used: "In use",
-    col_available: "Available",
-    col_cached: "Cache",
-    label_distances: "NUMA distances (10 = local)",
-    memory_only: "memory only",
-    generated_by: "Generated by NUMA Monitor",
-    col_cpu: "Avg CPU",
-    cli_help: "NUMA Monitor: live NUMA nodes, RAM and CPU per node.
-
-Usage: numa-monitor [options]
-
-With no options it opens the window.
-
-Options:
-  --report            Print a report of this PC and exit
-  --report --json     The same, as JSON
-  --demo[=profile]    Use simulated data: mixed (default), single, server
-  --renderer=wgpu     Windows: draw with DirectX 12 instead of OpenGL
-  -V, --version       Show the version
-  -h, --help          Show this help",
-    cli_unknown_arg: "Unknown argument: {arg}",
-    cli_error: "Error",
-    app_title: "NUMA Monitor",
-    tab_summary: "Summary",
-    tab_history: "History",
-    tab_topology: "Topology",
-    tab_numastat: "NUMA statistics",
-    copy_report: "Copy report",
-    copied: "Copied! Paste it in a forum or issue",
-    interval: "Interval",
-    always_on_top: "Always on top",
-    record_csv: "Record CSV",
-    stop_csv: "Stop recording",
-    csv_folder: "Folder",
-    open_folder: "Open folder",
-    recording_to: "Recording to {path}",
-    csv_error: "Could not record the CSV: {err}",
-    updated_ago: "Updated {s} s ago",
-    waiting: "Waiting for the first reading…",
-    read_error: "Error reading data: {err}",
-    start_error: "Could not start the monitor",
-    legend_used: "in use",
-    legend_cache: "cache",
-    legend_free: "free",
-    legend_modified: "modified",
-    legend_available: "available",
-    threads_n: "{n} threads",
-    cpu_avg: "Average",
-    cpu_tooltip: "CPU {n}: {pct}",
-    memory_only_card: "Memory-only node: it has no cores of its own. Programs use it once the memory of the node with cores fills up.",
-    total_unknown: "The system does not report this node's total",
-    settings: "Settings",
-    language: "Language",
-    lang_auto: "Automatic (system)",
-    theme: "Theme",
-    theme_dark: "Dark",
-    theme_light: "Light",
-    history_window: "History window",
-    minutes_n: "{n} min",
-    about: "Made by Braian Wolkowyski · MIT license",
-    project_page: "Project page",
-    detail_show: "Show explanation",
-    detail_hide: "Hide explanation",
-    chart_mem: "RAM use per node (%)",
-    chart_cpu: "CPU use per node (%)",
-    chart_x: "seconds",
-    chart_show: "Show",
-    collecting: "Collecting data…",
-    topo_memory: "Memory",
-    topo_threads: "Threads",
-    topo_hint: "Each box is a NUMA node: its CPU threads and the memory close to it. Dashed nodes are memory-only.",
-    distances_hint: "10 is access to the node's own memory. The higher the number, the slower it is to reach that memory.",
-    no_distances: "Windows does not report distances between nodes.",
-    numastat_intro: "How Linux places memory across nodes, per second. If almost everything is local, programs are using the closest memory.",
-    ns_hit: "Hits/s",
-    ns_hit_help: "Memory intended for this node that was allocated here.",
-    ns_miss: "Misses/s",
-    ns_miss_help: "Memory intended for another node that ended up here because that node was full.",
-    ns_other: "From other node/s",
-    ns_other_help: "Memory on this node used by processes running on another node.",
-    ns_local: "% local",
-    ns_local_help: "Share of this node's memory used by processes on the same node.",
-    start_error_hint: "On a virtual machine or over remote desktop, graphics acceleration may be missing. The console report still works: numa-monitor --report",
-    unknown: "Unknown",
-    live_all_fast: "Now: everything fits in the fast RAM (node {cpu_node} at {pct}). Node {mem_node} has {used} in use.",
-    live_mem_only_in_use: "Now: node {cpu_node} at {pct}. Node {mem_node}, {mem_desc}, has {used} in use.",
-    live_cpu_full: "Now: node {cpu_node} is almost full ({pct}), but node {mem_node} is not in use yet.",
-    live_spilling: "Now: node {cpu_node} is almost full ({pct}) and programs already use {used} of node {mem_node}, {mem_desc}.",
-    live_spilling_detail: "The system uses the memory of node {cpu_node} first and moves to node {mem_node} when it fills up. This is normal with many programs open; if it happens while gaming, close what you are not using.",
-    live_mixed_numa_off: "You have mixed RAM ({small} + {large}) and NUMA disabled: {dual} runs in dual channel and {single} in single channel.",
-    live_mixed_numa_off_detail: "Some boards can split the single-channel part off as a separate NUMA node, so the system uses the fast part first. On AMD AM5 boards the option is called \"Mixed DIMM config extended NUMA domain\".",
-    live_even: "Your RAM is balanced: all of it runs in dual channel and NUMA is not needed.",
-    live_one_channel: "All the RAM is on a single channel. With one module in each channel it would perform better.",
-    live_busiest: "Now: the busiest node is {node} ({pct}).",
-    live_desc_single_channel: "the single-channel part",
-    live_desc_memory_only: "which is memory-only",
-    mem_title: "Memory modules",
-    mem_empty: "empty",
-    mem_size_unknown: "unknown size",
-    mem_split: "Dual channel: {dual} · Single channel: {single}",
-    mem_needs_root: "Linux only lets root read the RAM modules. To see them: sudo numa-monitor --report",
-    mem_not_supported: "This system does not report the RAM modules.",
-    mem_error: "Could not read the RAM modules: {err}",
-    mem_col_slot: "Slot",
-    mem_col_channel: "Channel",
-    mem_col_size: "Size",
-    mem_col_type: "Type",
-    mem_col_speed: "Speed",
-    mem_col_maker: "Manufacturer",
-    mem_col_model: "Model",
-    tab_memory: "Memory",
-    mem_expl_split: "Of your {total}, {dual} run in dual channel and form node {cpu_node}, together with the cores. The {single} left over from the larger channel run in single channel and form node {mem_node}, which is memory-only. The system uses node {cpu_node} first, since it is the fastest.",
-    mem_expl_numa_off: "{dual} run in dual channel and {single} in single channel. With NUMA disabled the system sees it all as one block and does not know which part is the fast one.",
-    mem_expl_cannot_check: "From the modules, {dual} should run in dual channel and {single} in single channel, but this could not be compared with the nodes because the system does not report their size.",
-    mem_expl_mismatch: "From the modules, {dual} should run in dual channel and {single} in single channel, but the nodes the system sees do not match that split, so no node is labeled.",
-    mem_expl_even: "Both channels have the same capacity, so all the RAM ({total}) runs in dual channel.",
-    mem_expl_one_channel: "All modules are on the same channel: the RAM runs in single channel.",
-    mem_expl_many: "There are modules on more than two channels. The split between dual and single channel is only computed with two.",
-    mem_expl_unrecognized: "This board names its channels in a way the app does not interpret safely yet, so it shows the modules as they are, without drawing conclusions.",
-    legend_dual: "dual channel",
-    legend_single: "single channel",
-    mem_source_smbios: "Source: firmware SMBIOS table",
-    mem_source_udev: "Source: udev database",
-    mem_source_demo: "Source: simulated data (demo)",
-    mem_speed_max: "max {v}",
-};
 
 pub fn texts(lang: Lang) -> &'static Texts {
     match lang {
@@ -478,26 +30,326 @@ pub fn texts(lang: Lang) -> &'static Texts {
     }
 }
 
+macro_rules! texts {
+    ($($name:ident: $es:literal, $en:literal;)*) => {
+        pub struct Texts {
+            $(pub $name: &'static str,)*
+        }
+
+        const ES: Texts = Texts { $($name: $es,)* };
+        const EN: Texts = Texts { $($name: $en,)* };
+
+        #[cfg(test)]
+        const PAIRS: &[(&str, &str, &str)] = &[$((stringify!($name), $es, $en),)*];
+    };
+}
+
+texts! {
+    app_title: "Monitor NUMA", "NUMA Monitor";
+    unknown: "Desconocido", "Unknown";
+
+    // Verdict
+    verdict_memory_only_one:
+        "NUMA activo: el nodo {nodes} es de solo memoria",
+        "NUMA active: node {nodes} is memory-only";
+    verdict_memory_only_many:
+        "NUMA activo: los nodos {nodes} son de solo memoria",
+        "NUMA active: nodes {nodes} are memory-only";
+    verdict_memory_only_detail:
+        "El sistema ve {n} nodos. Los de solo memoria no tienen núcleos propios: es lo típico de la RAM mezclada (por ejemplo 32 + 16 GB) con la opción de BIOS activada. El sistema usa primero la memoria del nodo que tiene los núcleos y deja la otra para cuando haga falta.",
+        "The system sees {n} nodes. Memory-only nodes have no cores of their own: this is typical of mixed RAM (for example 32 + 16 GB) with the BIOS option enabled. The system uses the memory of the node with the cores first and keeps the rest for when it is needed.";
+    verdict_multi:
+        "NUMA activo: {n} nodos con CPU y memoria",
+        "NUMA active: {n} nodes with CPU and memory";
+    verdict_multi_detail:
+        "Cada nodo tiene sus propios núcleos y su propia memoria. Es lo típico de servidores de varios sockets, de Threadripper y EPYC con NPS y de Intel con SNC.",
+        "Each node has its own cores and its own memory. This is typical of multi-socket servers, Threadripper and EPYC with NPS and Intel with SNC.";
+    verdict_uneven:
+        "NUMA activo: {n} nodos con CPU",
+        "NUMA active: {n} nodes with CPU";
+    verdict_uneven_detail:
+        "Cada nodo tiene sus propios núcleos, pero no todos tienen memoria.",
+        "Each node has its own cores, but not all of them have memory.";
+    verdict_single:
+        "El sistema ve un solo nodo",
+        "The system sees a single node";
+    verdict_single_detail:
+        "La opción NUMA está desactivada o tu equipo no la tiene. Para activarla, buscá en la BIOS \"Mixed DIMM config extended NUMA domain\" (AMD con RAM mezclada), \"NPS\" (Threadripper y EPYC) o \"SNC\" (Intel), o desactivá \"Node interleaving\" (servidores).",
+        "NUMA is disabled or your machine does not have it. To enable it, look in the BIOS for \"Mixed DIMM config extended NUMA domain\" (AMD with mixed RAM), \"NPS\" (Threadripper and EPYC) or \"SNC\" (Intel), or disable \"Node interleaving\" (servers).";
+    warn_cpus_no_memory:
+        "Nodos con núcleos pero sin memoria: {nodes}",
+        "Nodes with cores but no memory: {nodes}";
+    warn_cpus_no_memory_detail:
+        "Es poco común: puede ser un módulo de RAM que no se detectó o una opción de BIOS que separa núcleos sin memoria. Esos núcleos siempre usan la memoria de otro nodo, que les queda más lejos.",
+        "This is unusual: a RAM module may not have been detected, or a BIOS option splits cores without memory. Those cores always use the memory of another node, which is farther away.";
+
+    // Right now
+    live_all_fast:
+        "Todo entra en la RAM rápida: el nodo {cpu_node} está al {pct}. El nodo {mem_node} tiene {used} en uso.",
+        "Everything fits in the fast RAM: node {cpu_node} is at {pct}. Node {mem_node} has {used} in use.";
+    live_all_near:
+        "Todo entra en el nodo {cpu_node}, el que tiene los núcleos: está al {pct}. El nodo {mem_node} tiene {used} en uso.",
+        "Everything fits in node {cpu_node}, the one with the cores: it is at {pct}. Node {mem_node} has {used} in use.";
+    live_mem_only_in_use:
+        "El nodo {cpu_node} está al {pct}. El nodo {mem_node}, {mem_desc}, tiene {used} en uso.",
+        "Node {cpu_node} is at {pct}. Node {mem_node}, {mem_desc}, has {used} in use.";
+    live_cpu_full:
+        "El nodo {cpu_node} está casi lleno ({pct}), pero todavía no se usa el nodo {mem_node}.",
+        "Node {cpu_node} is almost full ({pct}), but node {mem_node} is not in use yet.";
+    live_spilling:
+        "El nodo {cpu_node} está casi lleno ({pct}) y ya hay {used} en el nodo {mem_node}, {mem_desc}.",
+        "Node {cpu_node} is almost full ({pct}) and {used} already went to node {mem_node}, {mem_desc}.";
+    live_spilling_detail:
+        "El sistema usa primero la memoria del nodo {cpu_node} y pasa al nodo {mem_node} cuando se llena. Es normal con muchos programas abiertos. Si pasa mientras jugás, cerrá lo que no uses: la pestaña Programas muestra qué ocupa cada nodo.",
+        "The system uses the memory of node {cpu_node} first and moves on to node {mem_node} when it fills up. This is normal with many programs open. If it happens while gaming, close what you are not using: the Programs tab shows what fills each node.";
+    live_mixed_numa_off:
+        "Tenés RAM mezclada ({small} + {large}) y NUMA desactivado: {dual} corren en doble canal y {single} en un solo canal.",
+        "You have mixed RAM ({small} + {large}) and NUMA disabled: {dual} run in dual channel and {single} in single channel.";
+    live_mixed_numa_off_detail:
+        "Algunas placas permiten separar la parte de un solo canal como un nodo NUMA aparte, para que el sistema use primero la rápida. En placas AMD AM5 la opción se llama \"Mixed DIMM config extended NUMA domain\".",
+        "Some boards can split the single-channel part off as a separate NUMA node, so the system uses the fast part first. On AMD AM5 boards the option is called \"Mixed DIMM config extended NUMA domain\".";
+    live_even:
+        "Tu RAM es pareja: toda corre en doble canal y no hace falta NUMA.",
+        "Your RAM is balanced: all of it runs in dual channel and NUMA is not needed.";
+    live_one_channel:
+        "Toda la RAM está en un solo canal. Con un módulo en cada canal rendiría más.",
+        "All the RAM is on a single channel. With a module in each channel it would perform better.";
+    live_busiest:
+        "El nodo más cargado es el {node}, al {pct}.",
+        "The busiest node is {node}, at {pct}.";
+    live_desc_single_channel: "de un solo canal", "the single-channel part";
+    live_desc_memory_only: "de solo memoria", "which is memory-only";
+
+    // Report
+    report_title: "Reporte de Monitor NUMA", "NUMA Monitor report";
+    label_os: "Sistema", "System";
+    label_cpu: "Procesador", "Processor";
+    label_threads: "Hilos lógicos", "Logical threads";
+    label_node: "Nodo", "Node";
+    label_distances: "Distancias NUMA (10 = local)", "NUMA distances (10 = local)";
+    col_threads: "Hilos", "Threads";
+    col_total: "Total", "Total";
+    col_used: "En uso", "In use";
+    col_available: "Disponible", "Available";
+    col_cached: "Caché", "Cache";
+    col_cpu: "CPU promedio", "Average CPU";
+    memory_only: "solo memoria", "memory only";
+    generated_by: "Generado por Monitor NUMA", "Generated by NUMA Monitor";
+
+    // Command line
+    cli_help:
+"Monitor NUMA: nodos NUMA, con la RAM y el CPU de cada uno en vivo.
+
+Uso: numa-monitor [opciones]
+
+Sin opciones abre la ventana.
+
+Opciones:
+  --report            Imprime un reporte de la PC y sale
+  --programs          Imprime cuánta memoria tiene cada programa en cada nodo y sale
+  --json              Con --report o --programs: lo mismo, en JSON
+  --demo[=perfil]     Usa datos simulados: mixed (por defecto), single, server
+  --lang=es|en        Idioma (por defecto, el del sistema)
+  --renderer=wgpu     Windows: dibuja con DirectX 12 en vez de OpenGL
+  -V, --version       Muestra la versión
+  -h, --help          Muestra esta ayuda",
+"NUMA Monitor: NUMA nodes, with the RAM and CPU of each one, live.
+
+Usage: numa-monitor [options]
+
+With no options it opens the window.
+
+Options:
+  --report            Print a report of this PC and exit
+  --programs          Print how much memory each program has on each node and exit
+  --json              With --report or --programs: the same, as JSON
+  --demo[=profile]    Use simulated data: mixed (default), single, server
+  --lang=es|en        Language (by default, the one of the system)
+  --renderer=wgpu     Windows: draw with DirectX 12 instead of OpenGL
+  -V, --version       Show the version
+  -h, --help          Show this help";
+    cli_unknown_arg: "Argumento desconocido: {arg}", "Unknown argument: {arg}";
+    cli_error: "Error", "Error";
+
+    // Window
+    tab_nodes: "Nodos", "Nodes";
+    tab_history: "Historial", "History";
+    tab_modules: "Módulos", "Modules";
+    tab_programs: "Programas", "Programs";
+    tab_traffic: "Accesos", "Accesses";
+    copy_report: "Copiar reporte", "Copy report";
+    copied: "Copiado", "Copied";
+    mini_open: "Vista mini", "Mini view";
+    mini_close: "Ventana completa", "Full window";
+    detail_show: "Qué significa", "What it means";
+    detail_hide: "Ocultar", "Hide";
+    interval: "Medir cada", "Measure every";
+    always_on_top: "Siempre visible", "Always on top";
+    record_csv: "Grabar CSV", "Record CSV";
+    stop_csv: "Detener grabación", "Stop recording";
+    open_folder: "Abrir carpeta", "Open folder";
+    recording_to: "Grabando en {path}", "Recording to {path}";
+    csv_error:
+        "No se pudo grabar. Elegí otra carpeta en Ajustes. {err}",
+        "Could not record. Choose another folder in Settings. {err}";
+    stale: "Sin datos nuevos desde hace {s}\u{a0}s", "No new data for {s}\u{a0}s";
+    waiting: "Leyendo los nodos…", "Reading the nodes…";
+    read_error: "No se pudo leer: {err}", "Could not read: {err}";
+    start_error: "No se pudo iniciar el monitor", "Could not start the monitor";
+    start_error_hint:
+        "Si estás en una máquina virtual o por escritorio remoto, puede faltar aceleración gráfica. El reporte por consola funciona igual: numa-monitor --report",
+        "On a virtual machine or over remote desktop, graphics acceleration may be missing. The console report still works: numa-monitor --report";
+
+    // Settings
+    settings: "Ajustes", "Settings";
+    language: "Idioma", "Language";
+    theme: "Tema", "Theme";
+    from_system: "Del sistema", "System";
+    theme_dark: "Oscuro", "Dark";
+    theme_light: "Claro", "Light";
+    csv_folder: "Carpeta de los CSV", "CSV folder";
+    about: "Hecho por Braian Wolkowyski, licencia MIT", "Made by Braian Wolkowyski, MIT license";
+    project_page: "Página del proyecto", "Project page";
+
+    // Nodes
+    legend_chip: "Cada chip: {size}", "Each chip: {size}";
+    legend_row: "Cada fila: un canal", "Each row: one channel";
+    legend_used: "en uso", "in use";
+    legend_cache: "caché", "cache";
+    legend_free: "libre", "free";
+    legend_available: "disponible", "available";
+    used_of: "{used} de {total} en uso ({pct})", "{used} of {total} in use ({pct})";
+    peak: "Pico: {used} a las {time}", "Peak: {used} at {time}";
+    threads_use: "{n} hilos, al {pct}", "{n} threads, at {pct}";
+    no_cores: "sin núcleos", "no cores";
+    no_memory: "sin memoria", "no memory";
+    dual_channel: "doble canal", "dual channel";
+    single_channel: "un solo canal", "single channel";
+    from_both:
+        "{each} del canal {a} y {each} del canal {b}",
+        "{each} of channel {a} and {each} of channel {b}";
+    from_one: "lo que sobra del canal {a}", "what is left of channel {a}";
+    thread_tooltip: "Hilo {n}: {pct}", "Thread {n}: {pct}";
+    total_unknown: "El sistema no informa el total de este nodo", "The system does not report the total of this node";
+
+    // History
+    chart_mem: "RAM en uso", "RAM in use";
+    chart_cpu: "Uso de CPU", "CPU use";
+    chart_now: "ahora", "now";
+    chart_ago: "hace {t}", "{t} ago";
+    chart_window: "Últimos", "Last";
+    minutes: "{n} min", "{n} min";
+    collecting: "El gráfico empieza con la segunda medición.", "The chart starts with the second reading.";
+
+    // Modules
+    mem_title: "Módulos de RAM", "RAM modules";
+    mem_empty: "vacío", "empty";
+    mem_size_unknown: "tamaño desconocido", "unknown size";
+    mem_split: "Doble canal: {dual} · Un solo canal: {single}", "Dual channel: {dual} · Single channel: {single}";
+    mem_needs_root:
+        "Linux solo deja leer los módulos de RAM a root. Para verlos: sudo numa-monitor --report",
+        "Linux only lets root read the RAM modules. To see them: sudo numa-monitor --report";
+    mem_not_supported: "Este sistema no informa los módulos de RAM.", "This system does not report the RAM modules.";
+    mem_no_modules:
+        "El firmware no informa ningún módulo de RAM. Es normal en una máquina virtual.",
+        "The firmware does not list any RAM module. This is normal in a virtual machine.";
+    mem_error: "No se pudieron leer los módulos de RAM: {err}", "Could not read the RAM modules: {err}";
+    mem_col_slot: "Slot", "Slot";
+    mem_col_channel: "Canal", "Channel";
+    mem_col_size: "Tamaño", "Size";
+    mem_col_type: "Tipo", "Type";
+    mem_col_speed: "Velocidad", "Speed";
+    mem_col_maker: "Fabricante", "Manufacturer";
+    mem_col_model: "Modelo", "Model";
+    mem_speed_max: "máx. {v}", "max {v}";
+    mem_expl_split:
+        "De tus {total}, {dual} corren en doble canal y forman el nodo {cpu_node}, junto con los núcleos. Los {single} que sobran del canal más grande corren en un solo canal y forman el nodo {mem_node}: no están más lejos, son más lentos porque usan un canal en vez de dos.",
+        "Of your {total}, {dual} run in dual channel and form node {cpu_node}, together with the cores. The {single} left over from the larger channel run in single channel and form node {mem_node}: they are not farther away, they are slower because they use one channel instead of two.";
+    mem_expl_numa_off:
+        "{dual} corren en doble canal y {single} en un solo canal. Con NUMA desactivado el sistema ve todo como un solo bloque y no sabe cuál parte es la rápida.",
+        "{dual} run in dual channel and {single} in single channel. With NUMA disabled the system sees it all as one block and does not know which part is the fast one.";
+    mem_expl_cannot_check:
+        "Por los módulos, {dual} deberían correr en doble canal y {single} en un solo canal, pero no se pudo comparar con los nodos porque el sistema no informa su tamaño.",
+        "From the modules, {dual} should run in dual channel and {single} in single channel, but this could not be compared with the nodes because the system does not report their size.";
+    mem_expl_mismatch:
+        "Por los módulos, {dual} deberían correr en doble canal y {single} en un solo canal, pero los nodos que ve el sistema no coinciden con ese reparto, así que no se afirma cuál nodo es cuál.",
+        "From the modules, {dual} should run in dual channel and {single} in single channel, but the nodes the system sees do not match that split, so no node is labeled.";
+    mem_expl_even:
+        "Los dos canales tienen la misma capacidad, así que toda la RAM ({total}) corre en doble canal.",
+        "Both channels have the same capacity, so all the RAM ({total}) runs in dual channel.";
+    mem_expl_one_channel:
+        "Todos los módulos están en el mismo canal: la RAM corre en un solo canal.",
+        "All the modules are on the same channel: the RAM runs in single channel.";
+    mem_expl_many:
+        "Hay módulos en más de dos canales. El reparto entre doble canal y un solo canal solo se calcula con dos.",
+        "There are modules on more than two channels. The split between dual and single channel is only worked out for two.";
+    mem_expl_unrecognized:
+        "Con lo que informa esta placa no se puede saber con seguridad qué parte corre en doble canal, así que los módulos se muestran tal cual.",
+        "What this board reports is not enough to be sure which part runs in dual channel, so the modules are shown as they are.";
+    mem_source_smbios: "Fuente: tabla SMBIOS del firmware", "Source: SMBIOS table of the firmware";
+    mem_source_demo: "Fuente: datos simulados (demo)", "Source: simulated data (demo)";
+
+    // Programs
+    prog_name: "Programa", "Program";
+    prog_processes: "Procesos", "Processes";
+    prog_on_node: "{used} de tus programas están en el nodo {node}.", "{used} of your programs are on node {node}.";
+    prog_none_on_node: "Ninguno de tus programas usa el nodo {node}.", "None of your programs uses node {node}.";
+    prog_intro:
+        "Memoria propia de cada programa, sin contar lo que comparte con otros. Se mide de nuevo cada {s}\u{a0}s mientras esta pestaña está abierta.",
+        "Memory that belongs to each program, without what it shares with others. It is measured again every {s}\u{a0}s while this tab is open.";
+    prog_unreadable:
+        "{n} procesos del sistema o de otro usuario no se pueden leer sin permisos de administrador.",
+        "{n} processes of the system or of another user cannot be read without administrator rights.";
+    prog_scanning: "Midiendo los programas…", "Measuring the programs…";
+    prog_error: "Este sistema no informa la memoria de los programas por nodo: {err}", "This system does not report the memory of the programs by node: {err}";
+
+    // Accesses
+    numastat_intro:
+        "Páginas de memoria que Linux entrega por segundo. Si casi todo es local, los programas usan la memoria más cercana.",
+        "Memory pages Linux hands out per second. If almost everything is local, programs are using the closest memory.";
+    ns_hit: "Aciertos/s", "Hits/s";
+    ns_hit_help: "Se pidieron en este nodo y salieron de este nodo.", "Asked for on this node and served from it.";
+    ns_miss: "Fallos/s", "Misses/s";
+    ns_miss_help: "Se querían en otro nodo, pero no había lugar y salieron de este.", "Wanted on another node, but it was full and this one served them.";
+    ns_other: "De otro nodo/s", "From another node/s";
+    ns_other_help: "Las usa un programa que corre en otro nodo.", "Used by a program running on another node.";
+    ns_local: "Local", "Local";
+    ns_local_help: "Parte que usan los programas del propio nodo.", "Share used by the programs of the node itself.";
+    distances_hint:
+        "10 es la memoria del propio nodo. Cuanto más alto el número, más se tarda en llegar.",
+        "10 is the memory of the node itself. The higher the number, the longer it takes to reach.";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The `{…}` of a text, sorted.
+    fn placeholders(text: &str) -> Vec<&str> {
+        let mut found: Vec<&str> = text
+            .split('{')
+            .skip(1)
+            .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
     #[test]
-    fn textos_completos() {
-        for t in [&ES, &EN] {
-            for (name, value) in t.all() {
-                assert!(!value.trim().is_empty(), "texto vacío: {name}");
-            }
+    fn both_languages_have_text_and_the_same_placeholders() {
+        for (name, es, en) in PAIRS {
+            assert!(!es.trim().is_empty() && !en.trim().is_empty(), "{name}");
+            assert_eq!(placeholders(es), placeholders(en), "{name}");
         }
     }
 
     #[test]
-    fn idioma_desde_locale() {
-        assert_eq!(lang_from_locale("es-AR"), Lang::Es);
-        assert_eq!(lang_from_locale("es_ES.UTF-8"), Lang::Es);
-        assert_eq!(lang_from_locale("ES"), Lang::Es);
-        assert_eq!(lang_from_locale("en-US"), Lang::En);
-        assert_eq!(lang_from_locale("pt-BR"), Lang::En);
-        assert_eq!(lang_from_locale(""), Lang::En);
+    fn language_from_locale() {
+        for es in ["es-AR", "es_ES.UTF-8", "ES"] {
+            assert_eq!(lang_from_locale(es), Lang::Es);
+        }
+        for en in ["en-US", "pt-BR", "", "C"] {
+            assert_eq!(lang_from_locale(en), Lang::En);
+        }
     }
 }

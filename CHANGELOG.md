@@ -1,64 +1,99 @@
-# Cambios
+# Changelog
 
-El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
-[versionado semántico](https://semver.org/lang/es/).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[semantic versioning](https://semver.org/).
+
+## [2.0.0] - 2026-12-25
+
+### Added
+
+- **Programs:** how much memory each program has on each node, in its own tab and in the terminal with
+  `--programs`. On Windows it asks where every page is; on Linux it reads `/proc/<pid>/numa_maps`. No administrator
+  rights needed.
+- **Mini view:** a small window with only the nodes, always on top, to keep an eye on them while gaming.
+- The peak of each node since the app opened, and when it was.
+- One hour of history. Moving over the chart shows the value of each node at that moment.
+- A theme that follows the system, and `--lang=es|en`.
+
+### Changed
+
+- **New window.** The nodes are drawn as a board, with their memory to scale. When the channels are known, each row
+  of chips is one channel: mixed RAM shows two rows in node 0 and one in node 1, and says which module each part
+  comes from.
+- The Modules tab draws the sticks in their slots, with the part of each one that runs in dual channel.
+- The window shows up 0.1 s earlier, because the counters open on another thread, and the program no longer wakes up
+  20 times per second between readings. The `.exe` went from 8.7 to 7.6 MB.
+- The CSV writes the time with milliseconds: at half a second, two samples had the same one.
+- The JSON tells apart a firmware that lists no modules (`NoModules`) from other errors.
+- The interface says that node 1 is slower because it uses one channel instead of two. It used to suggest that it was
+  farther away.
+
+### Fixed
+
+- A node with cores but no memory made the "right now" line disappear, and the verdict said that every node had
+  memory.
+- Linux: an online node with no cores and no memory counted as a second node. With an incomplete `/sys` the window
+  stayed empty.
+- Two recordings started within the same second: the second one erased the first.
+- `numa-monitor --report | head` ended with an error.
+- Errors came out in Spanish with the interface in English, and the title of the window ignored the language chosen
+  in the settings.
+- Windows does not report modified memory by node, but the app and its README said it did.
+- The demo mode showed a node without cores with memory used by its own cores.
 
 ## [1.1.2] - 2026-12-05
 
-### Cambiado
+### Changed
 
-- Interfaz sobre eframe/egui 0.38 y egui_plot 0.39 (se actualizan juntas porque egui_plot depende de esa
-  versión de egui); en Windows, crate `windows` 0.101; `dirs` 7.
+- Interface on eframe/egui 0.38 and egui_plot 0.39; on Windows, `windows` crate 0.101; `dirs` 7.
 
 ## [1.1.1] - 2026-12-05
 
-### Cambiado
+### Changed
 
-- Dependencias actualizadas dentro de sus versiones compatibles.
-- CI y releases con las versiones actuales de las actions; Dependabot propone las actualizaciones de crates y
-  de actions.
-- README con diagrama de arquitectura y sección de límites; la versión en inglés suma la tabla del veredicto y
-  cómo está hecho.
-- Los documentos de diseño pasan a `docs/diseno`.
+- Dependencies updated within their compatible versions.
+- CI and releases with the current versions of the actions; Dependabot proposes the updates.
+- README with an architecture diagram and a section about limits.
 
 ## [1.1.0] - 2026-11-28
 
-### Agregado
+### Added
 
-- Módulos de RAM: la app lee la tabla SMBIOS del firmware (en Windows sin administrador; en Linux, la tabla
-  DMI) y muestra cada slot con su canal, tamaño, tipo, velocidad, fabricante y modelo.
-- Reparto de canales: con RAM mezclada, cuánta memoria corre en doble canal y cuánta en un solo canal, y qué
-  nodo es cada parte. Solo se afirma cuando coincide con los nodos que ve el sistema.
-- Línea "Ahora mismo" dentro del cartel del veredicto: explica en vivo si todo entra en la RAM rápida o si los
-  programas ya usan el nodo de solo memoria, y con NUMA desactivado recomienda qué buscar en la BIOS.
-- Pestaña **Memoria** con la explicación del reparto, un diagrama por canal y la tabla de módulos.
-- Los módulos, el reparto y la línea "Ahora mismo" también salen en `--report`, en el reporte copiado y en
+- RAM modules: the app reads the SMBIOS table of the firmware (on Windows without administrator rights; on Linux,
+  the DMI table) and shows each slot with its channel, size, type, speed, maker and model.
+- Channel split: with mixed RAM, how much memory runs in dual channel and how much in single channel, and which node
+  each part is. It is only claimed when it matches the nodes the system sees.
+- A "right now" line in the verdict: whether everything fits in the fast RAM or programs already use the memory-only
+  node. With NUMA disabled, it says what to look for in the BIOS.
+- **Memory** tab with the explanation of the split, a diagram by channel and the table of modules.
+- The modules, the split and the "right now" line also come in `--report`, in the copied report and in
   `--report --json`.
 
 ## [1.0.0] - 2026-11-28
 
-Primera versión estable. El código es el mismo de la 0.9.0, ahora probado en hardware real.
+First stable version. The code is the one of 0.9.0, now tested on real hardware.
 
-### Probado
+### Tested
 
-- Windows 11 25H2 con un Ryzen 5 7600 y RAM mezclada de 32 + 16 GB, con la opción NUMA en Enabled y en Disabled.
+- Windows 11 25H2 with a Ryzen 5 7600 and mixed RAM of 32 + 16 GB, with the NUMA option enabled and disabled.
 - CachyOS.
 
-### Cambiado
+### Changed
 
-- Los enlaces del README y de la app apuntan a `wolkowyski/numa-monitor`.
+- The links of the README and the app point to `wolkowyski/numa-monitor`.
 
 ## [0.9.0] - 2026-11-28
 
-Primera versión pública, para pruebas.
+First public version, for testing.
 
-### Agregado
+### Added
 
-- Ventana con veredicto NUMA, tarjetas de RAM y CPU por nodo, historial, topología y estadísticas NUMA (Linux).
-- Detección de nodos de solo memoria en Windows y Linux.
-- Grabación de sesiones en CSV.
-- Botón para copiar un reporte en Markdown.
-- Modo consola: `--report` y `--report --json`.
-- Modo demo con tres perfiles: `mixed`, `single` y `server`.
-- Interfaz en español e inglés, tema oscuro y claro, opción de siempre visible.
-- Releases automáticos para Windows x64 y Linux x64.
+- Window with the NUMA verdict, cards with the RAM and CPU of each node, history, topology and NUMA statistics
+  (Linux).
+- Detection of memory-only nodes on Windows and Linux.
+- Session recording to CSV.
+- A button to copy a report in Markdown.
+- Terminal mode: `--report` and `--report --json`.
+- Demo mode with three profiles: `mixed`, `single` and `server`.
+- Interface in Spanish and English, dark and light themes, "always on top" option.
+- Automatic releases for Windows x64 and Linux x64.
