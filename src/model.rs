@@ -180,7 +180,7 @@ impl Sample {
             .iter()
             .filter_map(|&cpu| self.cpu_usage(cpu))
             .fold((0.0, 0), |(sum, count), pct| (sum + pct, count + 1));
-        (count > 0).then(|| sum / count as f32)
+        (count > 0).then_some(sum / count as f32)
     }
 
     pub fn cpu_usage(&self, cpu: CpuId) -> Option<f32> {

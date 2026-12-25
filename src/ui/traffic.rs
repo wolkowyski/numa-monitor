@@ -10,7 +10,7 @@ use crate::model::{NumaStat, Sample, Topology};
 /// Share of the memory of a node that its own programs use.
 fn local_pct(ns: &NumaStat) -> Option<f64> {
     let total = ns.local + ns.other;
-    (total > 0.0).then(|| ns.local * 100.0 / total)
+    (total > 0.0).then_some(ns.local * 100.0 / total)
 }
 
 /// Pages per second, in thousands from ten thousand up.

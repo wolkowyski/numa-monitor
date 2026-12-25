@@ -9,6 +9,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  RUST: "1.101.0"
 
 jobs:
   check-version:
@@ -33,7 +34,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo build --release
@@ -57,7 +60,9 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
       - uses: Swatinem/rust-cache@v2
       - name: System libraries
         run: |
