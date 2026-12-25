@@ -1,5 +1,6 @@
-"""Genera árboles /sys y /proc falsos para los tests del proveedor de Linux.
-Uso: python3 tests/fixtures/make_fixtures.py  (reescribe tests/fixtures/linux/)"""
+"""Builds fake /sys and /proc trees for the tests of the Linux provider.
+
+Usage: python3 tests/fixtures/make_fixtures.py  (it rewrites tests/fixtures/linux/)"""
 import os, shutil
 
 BASE = os.path.join(os.path.dirname(__file__), "linux")
@@ -30,7 +31,7 @@ def proc(root, ncpu, total_kb, model):
 
 
 def tree(name, nodes, distances, model):
-    """nodes: lista de (id, cpus, mem_gib)."""
+    """nodes: list of (id, cpus, mem_gib)."""
     root = os.path.join(BASE, name)
     sysn = f"{root}/sys/devices/system/node"
     ids = [n[0] for n in nodes]
@@ -68,10 +69,10 @@ if __name__ == "__main__":
     tree("sparse", [(0, [0, 1, 2, 3], 8), (2, [4, 5, 6, 7], 8)], [[10, 20], [20, 10]],
          "Generic CPU")
     proc(os.path.join(BASE, "nonuma"), 4, 8 * GIB_KB, "Virtual CPU")
-    # cpulist dice 0-3 pero la CPU 2 no está en /proc/stat (offline), y no hay cpuinfo.
+    # cpulist says 0-3 but CPU 2 is not in /proc/stat (offline), and there is no cpuinfo.
     tree("offline", [(0, [0, 1, 2, 3], 8)], [[10]], "x")
     root = os.path.join(BASE, "offline")
     os.remove(f"{root}/proc/cpuinfo")
     stat = open(f"{root}/proc/stat").read().splitlines(keepends=True)
     open(f"{root}/proc/stat", "w", newline="\n").write("".join(l for l in stat if not l.startswith("cpu2 ")))
-    print("fixtures listas en", BASE)
+    print("fixtures in", BASE)
