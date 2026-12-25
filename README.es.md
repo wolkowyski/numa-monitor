@@ -32,9 +32,9 @@
 
 </div>
 
-| <img src="docs/img/icons/verdict.svg" width="40" alt=""><br>¿Funciona? | <img src="docs/img/icons/programs.svg" width="40" alt=""><br>¿Quién la usa? | <img src="docs/img/icons/lock.svg" width="40" alt=""><br>Nada que configurar |
+| <img src="docs/img/icons/verdict.svg" width="40" alt=""><br>¿Funciona? | <img src="docs/img/icons/programs.svg" width="40" alt=""><br>¿Quién la usa? | <img src="docs/img/icons/lock.svg" width="40" alt=""><br>Abrir y listo |
 |---|---|---|
-| Dice si NUMA está activo y qué tipo de configuración es, en una frase. También muestra los nodos sin núcleos. | De cada nodo: cuánto está en uso, qué programas hay y hasta dónde llegó mientras jugabas. | Un archivo, sin instalador y sin permisos de administrador. Solo lee: no cambia nada en tu PC. |
+| Dice en una frase si NUMA está activo y de qué tipo es. También muestra los nodos sin núcleos. | De cada nodo: cuánto está en uso, qué programas hay y hasta dónde llegó mientras jugabas. | Un archivo, sin instalar nada ni pedir permisos. Solo lee: no cambia nada en tu PC. |
 
 Lo hice por mi propia PC: un Ryzen 5 7600 con un módulo de 16 GB y otro de 32. La BIOS tiene una opción para eso, "Mixed DIMM config extended NUMA domain", y no tenía forma de ver si hacía algo: el Administrador de tareas y Coreinfo no muestran los nodos sin núcleos, que es justo el que crea.
 
@@ -65,20 +65,8 @@ Dónde encontrarla, y sus equivalentes en Threadripper, EPYC y Xeon: [guía de B
 
 | | |
 |---|---|
-| <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/programs-dark.webp">
-  <img src="docs/img/es/programs-light.webp" alt="La pestaña Programas: un juego tiene 12,6 GiB en el nodo 0 y 3,1 GiB en el nodo 1" width="100%">
-</picture><br><img src="docs/img/icons/programs.svg" width="24" alt=""> **Programas.** Cuánta memoria tiene cada uno en cada nodo. Si un juego termina en el lento, acá ves cuánto y qué cerrar. | <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/modules-dark.webp">
-  <img src="docs/img/es/modules-light.webp" alt="La pestaña Módulos: los dos módulos en sus slots, con la parte en doble canal en dorado y la parte en un solo canal en azul" width="100%">
-</picture><br><img src="docs/img/icons/modules.svg" width="24" alt=""> **Módulos.** Qué hay en cada slot y qué parte de cada módulo corre en doble canal, con su marca, tipo y velocidad. |
-| <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/history-dark.webp">
-  <img src="docs/img/es/history-light.webp" alt="La pestaña Historial: RAM y CPU de cada nodo a lo largo del tiempo" width="100%">
-</picture><br><img src="docs/img/icons/history.svg" width="24" alt=""> **Historial.** RAM y CPU de cada nodo en los últimos 2 minutos, 10 minutos o la última hora. | <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/server-dark.webp">
-  <img src="docs/img/es/server-light.webp" alt="Un servidor con cuatro nodos, cada uno con 16 hilos y 64 GiB" width="100%">
-</picture><br><img src="docs/img/icons/nodes.svg" width="24" alt=""> **Servidores.** Varios nodos con núcleos y memoria: varios sockets, Threadripper y EPYC con NPS, Intel con SNC. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/programs-dark.webp"><img src="docs/img/es/programs-light.webp" alt="La pestaña Programas: un juego tiene 12,6 GiB en el nodo 0 y 3,1 GiB en el nodo 1" width="100%"></picture><br><img src="docs/img/icons/programs.svg" width="24" alt=""> **Programas.** Cuánta memoria tiene cada uno en cada nodo. Si un juego termina en el lento, acá ves cuánto y qué cerrar. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/modules-dark.webp"><img src="docs/img/es/modules-light.webp" alt="La pestaña Módulos: los dos módulos en sus slots, con la parte en doble canal en dorado y la parte en un solo canal en azul" width="100%"></picture><br><img src="docs/img/icons/modules.svg" width="24" alt=""> **Módulos.** Qué hay en cada slot y qué parte de cada módulo corre en doble canal, con su marca, tipo y velocidad. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/history-dark.webp"><img src="docs/img/es/history-light.webp" alt="La pestaña Historial: RAM y CPU de cada nodo a lo largo del tiempo" width="100%"></picture><br><img src="docs/img/icons/history.svg" width="24" alt=""> **Historial.** RAM y CPU de cada nodo en los últimos 2 minutos, 10 minutos o la última hora. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/server-dark.webp"><img src="docs/img/es/server-light.webp" alt="Un servidor con cuatro nodos, cada uno con 16 hilos y 64 GiB" width="100%"></picture><br><img src="docs/img/icons/nodes.svg" width="24" alt=""> **Servidores.** Varios nodos con núcleos y memoria: varios sockets, Threadripper y EPYC con NPS, Intel con SNC. |
 
 <div align="center">
 

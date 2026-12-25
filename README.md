@@ -65,20 +65,8 @@ Where to find it, and its equivalents on Threadripper, EPYC and Xeon: [BIOS guid
 
 | | |
 |---|---|
-| <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/en/programs-dark.webp">
-  <img src="docs/img/en/programs-light.webp" alt="The Programs tab: a game has 12.6 GiB on node 0 and 3.1 GiB on node 1" width="100%">
-</picture><br><img src="docs/img/icons/programs.svg" width="24" alt=""> **Programs.** How much memory each one has on each node. If a game ends up on the slow one, here you see how much and what to close. | <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/en/modules-dark.webp">
-  <img src="docs/img/en/modules-light.webp" alt="The Modules tab: the two sticks in their slots, with the part in dual channel in gold and the part in single channel in blue" width="100%">
-</picture><br><img src="docs/img/icons/modules.svg" width="24" alt=""> **Modules.** What is in each slot and which part of each stick runs in dual channel, with its brand, type and speed. |
-| <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/en/history-dark.webp">
-  <img src="docs/img/en/history-light.webp" alt="The History tab: RAM and CPU of each node over time" width="100%">
-</picture><br><img src="docs/img/icons/history.svg" width="24" alt=""> **History.** RAM and CPU of each node over the last 2 minutes, 10 minutes or hour. | <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/en/server-dark.webp">
-  <img src="docs/img/en/server-light.webp" alt="A server with four nodes, each one with 16 threads and 64 GiB" width="100%">
-</picture><br><img src="docs/img/icons/nodes.svg" width="24" alt=""> **Servers.** Several nodes with cores and memory: multi-socket, Threadripper and EPYC with NPS, Intel with SNC. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/en/programs-dark.webp"><img src="docs/img/en/programs-light.webp" alt="The Programs tab: a game has 12.6 GiB on node 0 and 3.1 GiB on node 1" width="100%"></picture><br><img src="docs/img/icons/programs.svg" width="24" alt=""> **Programs.** How much memory each one has on each node. If a game ends up on the slow one, here you see how much and what to close. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/en/modules-dark.webp"><img src="docs/img/en/modules-light.webp" alt="The Modules tab: the two sticks in their slots, with the part in dual channel in gold and the part in single channel in blue" width="100%"></picture><br><img src="docs/img/icons/modules.svg" width="24" alt=""> **Modules.** What is in each slot and which part of each stick runs in dual channel, with its brand, type and speed. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/en/history-dark.webp"><img src="docs/img/en/history-light.webp" alt="The History tab: RAM and CPU of each node over time" width="100%"></picture><br><img src="docs/img/icons/history.svg" width="24" alt=""> **History.** RAM and CPU of each node over the last 2 minutes, 10 minutes or hour. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/en/server-dark.webp"><img src="docs/img/en/server-light.webp" alt="A server with four nodes, each one with 16 threads and 64 GiB" width="100%"></picture><br><img src="docs/img/icons/nodes.svg" width="24" alt=""> **Servers.** Several nodes with cores and memory: multi-socket, Threadripper and EPYC with NPS, Intel with SNC. |
 
 <div align="center">
 
