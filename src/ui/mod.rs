@@ -1,47 +1,67 @@
-//! Interfaz gráfica (egui).
+//! The window (egui).
 
-pub mod cards;
-pub mod history;
-pub mod memory;
-pub mod numastat;
-pub mod settings;
-pub mod theme;
-pub mod topology;
+mod board;
+mod chart;
+mod modules;
+mod programs;
+mod settings;
+mod theme;
+mod traffic;
+mod widgets;
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, RichText, ViewportCommand, WindowLevel};
+use eframe::egui::{
+    self, vec2, Align, Key, Layout, Modifiers, RichText, ThemePreference, Vec2, ViewportCommand,
+    WindowLevel,
+};
 
+use crate::channels::{layout, ChannelLayout};
 use crate::cli::Renderer;
 use crate::diagnose::{describe_live, live, LiveState};
 use crate::i18n::{detect_lang, texts, Lang, Texts};
-use crate::provider::create_provider;
+use crate::model::{Sample, Topology};
+use crate::programs::Scanner;
 use crate::provider::demo::DemoProfile;
-use crate::report::to_markdown;
-use crate::sampler::{Sampler, Shared};
+use crate::provider::{create_provider, scan_programs};
+use crate::report::{cpu_label, to_markdown, VERSION};
+use crate::sampler::{Sampler, State};
 use crate::verdict::{describe, evaluate, Level};
+use board::Board;
+use chart::Metric;
 use settings::{Settings, HISTORY_WINDOWS, INTERVALS_MS};
+use theme::{bold, Palette, BODY, HEADING, TITLE};
+use widgets::{led, paragraph, small};
 
 const SETTINGS_KEY: &str = "settings";
-pub const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
+const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
+
+const FULL_SIZE: Vec2 = vec2(1000.0, 740.0);
+const MIN_FULL_SIZE: Vec2 = vec2(760.0, 480.0);
+const MINI_WIDTH: f32 = 380.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    Summary,
+    Nodes,
     History,
-    Topology,
-    Memory,
-    NumaStat,
+    Modules,
+    Programs,
+    Traffic,
 }
 
-pub fn run_gui(demo: Option<DemoProfile>, renderer: Renderer) -> anyhow::Result<()> {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).ok();
+pub fn run_gui(
+    demo: Option<DemoProfile>,
+    renderer: Renderer,
+    lang: Option<Lang>,
+) -> anyhow::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1000.0, 680.0])
-        .with_min_inner_size([720.0, 480.0])
-        .with_title(texts(detect_lang()).app_title)
+        .with_inner_size(FULL_SIZE)
+        .with_min_inner_size(vec2(MINI_WIDTH, 120.0))
+        .with_title(texts(lang.unwrap_or_else(detect_lang)).app_title)
         .with_app_id("numa-monitor");
-    if let Some(icon) = icon {
+    let icon = include_bytes!("../../assets/icon.png");
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(icon) {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions {
@@ -52,7 +72,7 @@ pub fn run_gui(demo: Option<DemoProfile>, renderer: Renderer) -> anyhow::Result<
     eframe::run_native(
         "numa-monitor",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, demo)))),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, demo, lang)))),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
@@ -61,66 +81,121 @@ fn native_renderer(r: Renderer) -> eframe::Renderer {
     match r {
         #[cfg(windows)]
         Renderer::Wgpu => eframe::Renderer::Wgpu,
-        // wgpu solo se incluye en Windows; en Linux siempre OpenGL.
+        // wgpu only comes with the Windows build; Linux always uses OpenGL.
         _ => eframe::Renderer::Glow,
     }
 }
 
+/// What the window was last told, to send a command only when something changes.
+#[derive(PartialEq, Clone, Copy)]
+struct Window {
+    title: &'static str,
+    on_top: bool,
+    theme: ThemePreference,
+}
+
 struct App {
     settings: Settings,
-    /// Idioma del sistema, detectado una sola vez al abrir.
-    system_lang: Lang,
-    sampler: Option<Sampler>,
-    shared: Option<Shared>,
-    start_error: Option<String>,
+    /// Language of the system, or the one asked for with `--lang`.
+    default_lang: Lang,
+    forced_lang: bool,
+    sampler: Sampler,
+    scanner: Scanner,
+    window: Option<Window>,
     tab: Tab,
     show_settings: bool,
     show_detail: bool,
     copied_at: Option<Instant>,
-    applied_on_top: Option<bool>,
-    /// Estado de la línea "Ahora mismo" (histéresis entre muestras).
+    /// State of the "right now" line (hysteresis between samples).
     live_state: LiveState,
 }
 
-impl App {
-    fn new(cc: &eframe::CreationContext<'_>, demo: Option<DemoProfile>) -> Self {
-        let settings: Settings = cc
-            .storage
-            .and_then(|s| eframe::get_value(s, SETTINGS_KEY))
-            .unwrap_or_default();
-        let settings = settings.sanitized();
-        theme::apply(&cc.egui_ctx, settings.dark);
+/// Everything a frame needs, once there is a first sample.
+struct Frame<'a> {
+    state: &'a State,
+    topo: &'a Topology,
+    sample: &'a Sample,
+    channels: ChannelLayout,
+}
 
-        let ctx = cc.egui_ctx.clone();
-        let started = create_provider(demo).and_then(|p| {
-            Sampler::start(
-                p,
-                settings.interval_ms,
-                Box::new(move || ctx.request_repaint()),
-            )
-        });
-        let (sampler, start_error) = match started {
-            Ok(s) => (Some(s), None),
-            Err(e) => (None, Some(format!("{e:#}"))),
-        };
-        let shared = sampler.as_ref().map(|s| s.shared());
+impl App {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        demo: Option<DemoProfile>,
+        lang: Option<Lang>,
+    ) -> Self {
+        let settings = cc
+            .storage
+            .and_then(|s| eframe::get_value::<Settings>(s, SETTINGS_KEY))
+            .unwrap_or_default()
+            .sanitized();
+        Self::with(&cc.egui_ctx, settings, demo, lang)
+    }
+
+    fn with(
+        ctx: &egui::Context,
+        settings: Settings,
+        demo: Option<DemoProfile>,
+        lang: Option<Lang>,
+    ) -> Self {
+        theme::install(ctx);
+        let ctx = ctx.clone();
         Self {
+            default_lang: lang.unwrap_or_else(detect_lang),
+            forced_lang: lang.is_some(),
+            sampler: Sampler::start(
+                move || create_provider(demo),
+                settings.interval_ms,
+                move || ctx.request_repaint(),
+            ),
+            scanner: Scanner::new(move || scan_programs(demo)),
             settings,
-            system_lang: detect_lang(),
-            sampler,
-            shared,
-            start_error,
-            tab: Tab::Summary,
+            window: None,
+            tab: Tab::Nodes,
             show_settings: false,
             show_detail: false,
             copied_at: None,
-            applied_on_top: None,
             live_state: LiveState::default(),
         }
     }
 
     fn lang(&self) -> Lang {
-        self.settings.lang.unwrap_or(self.system_lang)
+        match self.settings.lang {
+            Some(lang) if !self.forced_lang => lang,
+            _ => self.default_lang,
+        }
+    }
+
+    /// Title, theme and "always on top", when they change.
+    fn update_window(&mut self, ctx: &egui::Context, t: &Texts) {
+        let wanted = Window {
+            title: t.app_title,
+            on_top: self.settings.always_on_top || self.settings.mini,
+            theme: self.settings.theme,
+        };
+        if self.window == Some(wanted) {
+            return;
+        }
+        self.window = Some(wanted);
+        ctx.set_theme(wanted.theme);
+        ctx.send_viewport_cmd(ViewportCommand::Title(wanted.title.into()));
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(if wanted.on_top {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }));
+    }
+
+    fn set_mini(&mut self, ctx: &egui::Context, mini: bool) {
+        if mini {
+            if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
+                self.settings.full_size = rect.size().max(MIN_FULL_SIZE);
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(self.settings.full_size));
+        }
+        self.settings.mini = mini;
     }
 }
 
@@ -130,342 +205,485 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t = texts(self.lang());
+        self.update_window(&ctx, t);
 
-        if self.applied_on_top != Some(self.settings.always_on_top) {
-            let level = if self.settings.always_on_top {
-                WindowLevel::AlwaysOnTop
-            } else {
-                WindowLevel::Normal
-            };
-            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(level));
-            self.applied_on_top = Some(self.settings.always_on_top);
-        }
-        // Para que "Actualizado hace x s" avance aunque no lleguen datos nuevos.
-        ctx.request_repaint_after(Duration::from_secs(1));
-
-        let Some(shared) = self.shared.clone() else {
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(80.0);
-                    ui.heading(t.start_error);
-                    ui.add_space(8.0);
-                    ui.label(self.start_error.as_deref().unwrap_or_default());
-                });
-            });
+        let state = self.sampler.state();
+        let (Some(topo), Some(sample)) = (&state.topology, &state.latest) else {
+            egui::CentralPanel::default().show(ui, |ui| waiting(ui, t, state.error.as_deref()));
             return;
         };
-
-        // Copia de lo necesario: el lock no se mantiene mientras se dibuja.
-        // El historial también se copia para dibujar los gráficos sin el lock.
-        let (topology, latest, history, error, csv_path, csv_error) = {
-            let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-            (
-                st.topology.clone(),
-                st.latest.clone(),
-                // Solo hace falta el historial en las pestañas con gráficos.
-                matches!(self.tab, Tab::Summary | Tab::History).then(|| st.history.clone()),
-                st.error.clone(),
-                st.csv_path.clone(),
-                st.csv_error.clone(),
-            )
+        let frame = Frame {
+            state: &state,
+            topo,
+            sample,
+            channels: layout(&topo.memory, topo, Some(sample)),
         };
-        let findings = describe(&evaluate(&topology), self.lang());
-        let channels = crate::channels::layout(&topology.memory, &topology, latest.as_ref());
-        let live_line = latest.as_ref().and_then(|s| {
-            let (line, state) = live(&topology, s, &channels, self.live_state);
-            self.live_state = state;
-            line
-        });
-
-        egui::Panel::top("verdict").show(ui, |ui| {
-            ui.add_space(6.0);
-            for (i, (level, title, detail)) in findings.iter().enumerate() {
-                let (fill, stroke) = theme::level_colors(*level, self.settings.dark);
-                egui::Frame::new()
-                    .fill(fill)
-                    .stroke(egui::Stroke::new(1.0, stroke))
-                    .corner_radius(8.0)
-                    .inner_margin(10.0)
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let (dot, _) = ui
-                                .allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 6.0, stroke);
-                            ui.label(RichText::new(title).strong().size(17.0).color(stroke));
-                            if i == 0 {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button(t.copy_report).clicked() {
-                                            if let Some(s) = &latest {
-                                                ctx.copy_text(to_markdown(
-                                                    &topology,
-                                                    s,
-                                                    self.lang(),
-                                                ));
-                                                self.copied_at = Some(Instant::now());
-                                            }
-                                        }
-                                        let label = if self.show_detail {
-                                            t.detail_hide
-                                        } else {
-                                            t.detail_show
-                                        };
-                                        if ui.small_button(label).clicked() {
-                                            self.show_detail = !self.show_detail;
-                                        }
-                                    },
-                                );
-                            }
-                        });
-                        let now = live_line
-                            .as_ref()
-                            .filter(|_| i == 0)
-                            .map(|l| (l.level, describe_live(l, self.lang())));
-                        if let Some((now_level, (now_title, _))) = &now {
-                            let now_color = theme::level_colors(*now_level, self.settings.dark).1;
-                            ui.horizontal(|ui| {
-                                ui.add_space(3.0);
-                                let (dot, _) = ui.allocate_exact_size(
-                                    egui::vec2(8.0, 8.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().circle_filled(dot.center(), 4.0, now_color);
-                                let text = RichText::new(now_title);
-                                ui.label(if *now_level == Level::Warn {
-                                    text.color(now_color)
-                                } else {
-                                    text
-                                });
-                            });
-                        }
-                        if self.show_detail || *level == Level::Warn {
-                            ui.label(detail);
-                        }
-                        if let Some((_, (_, Some(now_detail)))) = &now {
-                            if self.show_detail {
-                                ui.label(now_detail);
-                            }
-                        }
-                    });
-                ui.add_space(4.0);
-            }
-            if self
-                .copied_at
-                .is_some_and(|c| c.elapsed() < Duration::from_secs(3))
-            {
-                ui.label(RichText::new(t.copied).weak());
-            }
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::report::cpu_label(&topology, self.lang())).weak());
-                ui.label(RichText::new("·").weak());
-                ui.label(RichText::new(&topology.os).weak());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(t.settings).clicked() {
-                        self.show_settings = !self.show_settings;
-                    }
-                });
+        if self.settings.mini {
+            self.mini(ui, t, &frame);
+            return;
+        }
+        self.shortcuts(&ctx, &frame);
+        let margin = egui::Frame::new().inner_margin(egui::Margin::symmetric(20, 10));
+        let ground = Palette::of(ui).ground;
+        egui::Panel::top("header")
+            .frame(margin.fill(ground))
+            .show(ui, |ui| self.header(ui, t, &frame));
+        egui::Panel::bottom("controls")
+            .frame(margin.fill(ground))
+            .show(ui, |ui| self.controls(ui, t, &state));
+        egui::CentralPanel::default()
+            .frame(margin.fill(ground))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(self.tab as u8)
+                    .auto_shrink(false)
+                    .show(ui, |ui| self.content(ui, t, &frame));
             });
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Summary, t.tab_summary);
-                ui.selectable_value(&mut self.tab, Tab::History, t.tab_history);
-                ui.selectable_value(&mut self.tab, Tab::Topology, t.tab_topology);
-                ui.selectable_value(&mut self.tab, Tab::Memory, t.tab_memory);
-                let has_numastat = latest
-                    .as_ref()
-                    .is_some_and(|s| s.nodes.iter().any(|n| n.numastat.is_some()));
-                if has_numastat {
-                    ui.selectable_value(&mut self.tab, Tab::NumaStat, t.tab_numastat);
-                } else if self.tab == Tab::NumaStat {
-                    self.tab = Tab::Summary;
-                }
-            });
-            ui.add_space(4.0);
-        });
-
-        egui::Panel::bottom("controls").show(ui, |ui| {
-            ui.add_space(4.0);
-            self.controls(ui, t, csv_path.as_deref());
-            ui.horizontal(|ui| {
-                let status = if let Some(e) = &error {
-                    RichText::new(t.read_error.replace("{err}", e))
-                        .color(ui.visuals().warn_fg_color)
-                } else if let Some(e) = &csv_error {
-                    RichText::new(t.csv_error.replace("{err}", e)).color(ui.visuals().warn_fg_color)
-                } else if let Some(p) = &csv_path {
-                    RichText::new(t.recording_to.replace("{path}", &p.display().to_string()))
-                } else if let Some(s) = &latest {
-                    let secs = (chrono::Local::now() - s.at).num_seconds().max(0);
-                    RichText::new(t.updated_ago.replace("{s}", &secs.to_string())).weak()
-                } else {
-                    RichText::new(t.waiting).weak()
-                };
-                ui.label(status);
-            });
-            ui.add_space(4.0);
-        });
-
-        let lang = self.lang();
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink(false)
-                .show(ui, |ui| match (&latest, self.tab) {
-                    (None, _) => {
-                        ui.label(t.waiting);
-                    }
-                    (Some(s), Tab::Summary) => {
-                        cards::node_cards(ui, t, &topology, s);
-                        ui.add_space(12.0);
-                        if let Some(h) = &history {
-                            history::short_chart(ui, t, &topology, h, 120.0);
-                        }
-                    }
-                    (Some(_), Tab::History) => {
-                        if let Some(h) = &history {
-                            history::full_chart(
-                                ui,
-                                t,
-                                &topology,
-                                h,
-                                &mut self.settings.history_secs,
-                            );
-                        }
-                    }
-                    (Some(s), Tab::Topology) => topology::show(ui, t, &topology, s),
-                    (Some(s), Tab::Memory) => memory::show(ui, t, lang, &topology, s),
-                    (Some(s), Tab::NumaStat) => numastat::show(ui, t, &topology, s),
-                });
-        });
-
         if self.show_settings {
             self.settings_window(&ctx, t);
         }
     }
 }
 
-impl App {
-    fn controls(&mut self, ui: &mut egui::Ui, t: &Texts, csv_path: Option<&std::path::Path>) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(t.interval);
-            let fmt = |ms: u64| {
-                if ms < 1000 {
-                    format!("{:.1} s", ms as f64 / 1000.0)
-                } else {
-                    format!("{} s", ms / 1000)
-                }
-            };
-            egui::ComboBox::from_id_salt("interval")
-                .selected_text(fmt(self.settings.interval_ms))
-                .show_ui(ui, |ui| {
-                    for ms in INTERVALS_MS {
-                        if ui
-                            .selectable_value(&mut self.settings.interval_ms, ms, fmt(ms))
-                            .clicked()
-                        {
-                            if let Some(s) = &self.sampler {
-                                s.set_interval(ms);
-                            }
-                        }
-                    }
-                });
-            ui.separator();
-            ui.checkbox(&mut self.settings.always_on_top, t.always_on_top);
-            ui.separator();
-            match csv_path {
-                None => {
-                    if ui.button(t.record_csv).clicked() {
-                        if let Some(s) = &self.sampler {
-                            if let Err(e) = s.start_csv(&self.settings.csv_dir) {
-                                if let Some(sh) = &self.shared {
-                                    sh.lock().unwrap_or_else(|e| e.into_inner()).csv_error =
-                                        Some(format!("{e:#}"));
-                                }
-                            }
-                        }
-                    }
-                    ui.label(t.csv_folder);
-                    let mut dir = self.settings.csv_dir.display().to_string();
-                    if ui
-                        .add(egui::TextEdit::singleline(&mut dir).desired_width(260.0))
-                        .changed()
-                    {
-                        self.settings.csv_dir = dir.into();
-                    }
-                }
-                Some(_) => {
-                    if ui.button(t.stop_csv).clicked() {
-                        if let Some(s) = &self.sampler {
-                            s.stop_csv();
-                        }
-                    }
-                }
+/// Before the first sample, or when the provider could not open.
+fn waiting(ui: &mut egui::Ui, t: &Texts, error: Option<&str>) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(ui.available_height() * 0.35);
+        match error {
+            Some(error) => {
+                ui.label(RichText::new(t.start_error).font(bold(HEADING)));
+                ui.label(error);
             }
-            if ui.button(t.open_folder).clicked() {
-                let _ = std::fs::create_dir_all(&self.settings.csv_dir);
-                open_folder(&self.settings.csv_dir);
+            None => {
+                small(ui, t.waiting);
+            }
+        }
+    });
+}
+
+impl App {
+    fn tabs(&self, t: &'static Texts, f: &Frame) -> Vec<(Tab, &'static str)> {
+        let mut tabs = vec![
+            (Tab::Nodes, t.tab_nodes),
+            (Tab::History, t.tab_history),
+            (Tab::Modules, t.tab_modules),
+            (Tab::Programs, t.tab_programs),
+        ];
+        if traffic::available(f.topo, f.sample) {
+            tabs.push((Tab::Traffic, t.tab_traffic));
+        }
+        tabs
+    }
+
+    /// Ctrl+1 to Ctrl+5 for the tabs, Esc to close the settings.
+    fn shortcuts(&mut self, ctx: &egui::Context, f: &Frame) {
+        let tabs = self.tabs(texts(self.lang()), f);
+        let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
+        for ((tab, _), key) in tabs.iter().zip(keys) {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, key)) {
+                self.tab = *tab;
+            }
+        }
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.show_settings = false;
+        }
+        if !tabs.iter().any(|(tab, _)| *tab == self.tab) {
+            self.tab = Tab::Nodes;
+        }
+    }
+
+    /// The verdict, what is going on right now and the tabs.
+    fn header(&mut self, ui: &mut egui::Ui, t: &'static Texts, f: &Frame) {
+        let ctx = ui.ctx().clone();
+        let lang = self.lang();
+        let findings = describe(&evaluate(f.topo), lang);
+        for (i, (level, title, detail)) in findings.iter().enumerate() {
+            ui.horizontal(|ui| {
+                led(ui, *level, if i == 0 { 14.0 } else { 10.0 });
+                let size = if i == 0 { HEADING } else { TITLE };
+                ui.label(RichText::new(title).font(bold(size)));
+                if i == 0 {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button(t.settings).clicked() {
+                            self.show_settings = !self.show_settings;
+                        }
+                        if ui.button(t.mini_open).clicked() {
+                            self.set_mini(&ctx, true);
+                        }
+                        self.copy_button(ui, t, f);
+                    });
+                }
+            });
+            if *level == Level::Warn {
+                paragraph(ui, detail.as_str());
+            }
+        }
+
+        let (line, state) = live(f.topo, f.sample, &f.channels, self.live_state);
+        self.live_state = state;
+        let now = line.map(|l| (l.level, describe_live(&l, lang)));
+        ui.horizontal(|ui| {
+            if let Some((level, (text, _))) = &now {
+                let color = match level {
+                    Level::Warn => Palette::of(ui).level(Level::Warn),
+                    _ => Palette::of(ui).silk,
+                };
+                ui.add(egui::Label::new(RichText::new(text).color(color)).truncate())
+                    .on_hover_text(text);
+            }
+            let label = if self.show_detail {
+                t.detail_hide
+            } else {
+                t.detail_show
+            };
+            if ui.link(RichText::new(label).underline()).clicked() {
+                self.show_detail = !self.show_detail;
+            }
+        });
+        if self.show_detail {
+            paragraph(ui, findings[0].2.as_str());
+            if let Some((_, (_, Some(detail)))) = now {
+                paragraph(ui, detail);
+            }
+            small(ui, format!("{}, {}", cpu_label(f.topo, lang), f.topo.os));
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            for (tab, name) in self.tabs(t, f) {
+                ui.selectable_value(&mut self.tab, tab, name);
             }
         });
     }
 
+    fn copy_button(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
+        const FEEDBACK: Duration = Duration::from_secs(2);
+        let copied = self.copied_at.is_some_and(|at| at.elapsed() < FEEDBACK);
+        let label = if copied { t.copied } else { t.copy_report };
+        if ui.button(label).clicked() {
+            ui.ctx()
+                .copy_text(to_markdown(f.topo, f.sample, self.lang()));
+            self.copied_at = Some(Instant::now());
+            ui.ctx().request_repaint_after(FEEDBACK);
+        }
+    }
+
+    fn content(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
+        let history = &f.state.history;
+        let chart = |ui: &mut egui::Ui, metric, window, height| {
+            chart::show(ui, t, f.topo, history, metric, window, height);
+        };
+        match self.tab {
+            Tab::Nodes => {
+                Board {
+                    t,
+                    topo: f.topo,
+                    sample: f.sample,
+                    history,
+                    channels: &f.channels,
+                }
+                .show(ui);
+                // Only if there is room left: the board comes first.
+                let left = ui.available_height();
+                if left >= 120.0 {
+                    chart(
+                        ui,
+                        Metric::Mem,
+                        HISTORY_WINDOWS[0],
+                        (left - 30.0).min(180.0),
+                    );
+                }
+            }
+            Tab::History => {
+                ui.horizontal(|ui| {
+                    small(ui, t.chart_window);
+                    for secs in HISTORY_WINDOWS {
+                        let label = t.minutes.replace("{n}", &(secs / 60).to_string());
+                        ui.selectable_value(&mut self.settings.history_secs, secs, label);
+                    }
+                });
+                ui.add_space(8.0);
+                let window = self.settings.history_secs;
+                let height = ((ui.available_height() - 90.0) / 2.0).max(130.0);
+                chart(ui, Metric::Mem, window, height);
+                ui.add_space(8.0);
+                chart(ui, Metric::Cpu, window, height);
+            }
+            Tab::Modules => modules::show(ui, self.lang(), f.topo, &f.channels),
+            Tab::Programs => programs::show(ui, t, f.topo, &self.scanner),
+            Tab::Traffic => traffic::show(ui, t, f.topo, f.sample),
+        }
+    }
+
+    /// The bar at the bottom: interval, recording and problems.
+    fn controls(&mut self, ui: &mut egui::Ui, t: &Texts, state: &State) {
+        ui.horizontal(|ui| {
+            if state.csv_path.is_some() {
+                if ui.button(t.stop_csv).clicked() {
+                    self.sampler.stop_csv();
+                }
+            } else if ui.button(t.record_csv).clicked() {
+                self.sampler.start_csv(&self.settings.csv_dir);
+            }
+            if ui.button(t.open_folder).clicked() {
+                open_folder(&self.settings.csv_dir);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let picker = self.interval_picker(ui);
+                let label = small(ui, t.interval);
+                picker.labelled_by(label.id);
+                ui.add_space(8.0);
+                ui.checkbox(&mut self.settings.always_on_top, t.always_on_top);
+                ui.add_space(8.0);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    self.status(ui, t, state);
+                });
+            });
+        });
+    }
+
+    fn status(&self, ui: &mut egui::Ui, t: &Texts, state: &State) {
+        let interval = Duration::from_millis(self.settings.interval_ms);
+        // A reading that takes several intervals means something is stuck.
+        let patience = interval * 3 + Duration::from_secs(1);
+        ui.ctx().request_repaint_after(patience);
+        let age = state
+            .latest
+            .as_ref()
+            .and_then(|s| (chrono::Local::now() - s.at).to_std().ok())
+            .unwrap_or_default();
+        let (level, text) = if let Some(e) = &state.error {
+            (Level::Warn, t.read_error.replace("{err}", e))
+        } else if age > patience {
+            let secs = age.as_secs().to_string();
+            (Level::Warn, t.stale.replace("{s}", &secs))
+        } else if let Some(e) = &state.csv_error {
+            (Level::Warn, t.csv_error.replace("{err}", e))
+        } else if let Some(path) = &state.csv_path {
+            let path = path.display().to_string();
+            (Level::Ok, t.recording_to.replace("{path}", &path))
+        } else {
+            return;
+        };
+        led(ui, level, 10.0);
+        ui.add(egui::Label::new(RichText::new(&text).size(theme::SMALL)).truncate())
+            .on_hover_text(text);
+    }
+
+    fn interval_picker(&mut self, ui: &mut egui::Ui) -> egui::Response {
+        let label = |ms: u64| format!("{} s", ms as f64 / 1000.0);
+        egui::ComboBox::from_id_salt("interval")
+            .width(72.0)
+            .selected_text(label(self.settings.interval_ms))
+            .show_ui(ui, |ui| {
+                for ms in INTERVALS_MS {
+                    if ui
+                        .selectable_value(&mut self.settings.interval_ms, ms, label(ms))
+                        .clicked()
+                    {
+                        self.sampler.set_interval(ms);
+                    }
+                }
+            })
+            .response
+    }
+
+    /// Only the nodes, in a small window that stays on top of the others.
+    fn mini(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
+        let ctx = ui.ctx().clone();
+        let p = Palette::of(ui);
+        let frame = egui::Frame::new().inner_margin(12.0).fill(p.ground);
+        let content = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            board::strip(ui, t, f.topo, f.sample);
+            let (line, state) = live(f.topo, f.sample, &f.channels, self.live_state);
+            self.live_state = state;
+            if let Some(line) = &line {
+                ui.horizontal_top(|ui| {
+                    // Always room for two lines, so the window does not jump.
+                    ui.set_min_height(34.0);
+                    led(ui, line.level, 10.0);
+                    let (text, _) = describe_live(line, self.lang());
+                    ui.add(egui::Label::new(RichText::new(text).size(theme::SMALL)).wrap());
+                });
+            }
+            let back = ui.link(RichText::new(t.mini_close).underline());
+            if back.clicked() || ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.set_mini(&ctx, false);
+            }
+            back.rect.bottom() + 12.0 - ui.ctx().content_rect().top()
+        });
+        // As tall as what it shows, which depends on the number of nodes.
+        let size = vec2(MINI_WIDTH, content.inner);
+        let current = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size());
+        if self.settings.mini && current.is_some_and(|c| (c - size).length() > 2.0) {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        }
+    }
+
     fn settings_window(&mut self, ctx: &egui::Context, t: &Texts) {
         let mut open = true;
-        egui::Window::new(t.settings)
+        egui::Window::new(RichText::new(t.settings).font(bold(TITLE)))
+            .id(egui::Id::unique("settings"))
             .open(&mut open)
             .resizable(false)
             .collapsible(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
+                let s = &mut self.settings;
                 egui::Grid::new("settings_grid")
                     .num_columns(2)
-                    .spacing([16.0, 8.0])
+                    .spacing([20.0, 10.0])
                     .show(ui, |ui| {
                         ui.label(t.language);
                         ui.horizontal(|ui| {
-                            ui.selectable_value(&mut self.settings.lang, None, t.lang_auto);
-                            ui.selectable_value(&mut self.settings.lang, Some(Lang::Es), "Español");
-                            ui.selectable_value(&mut self.settings.lang, Some(Lang::En), "English");
+                            let before = s.lang;
+                            ui.selectable_value(&mut s.lang, None, t.from_system);
+                            ui.selectable_value(&mut s.lang, Some(Lang::Es), "Español");
+                            ui.selectable_value(&mut s.lang, Some(Lang::En), "English");
+                            // Choosing here beats the `--lang` of this session.
+                            self.forced_lang &= before == s.lang;
                         });
                         ui.end_row();
                         ui.label(t.theme);
                         ui.horizontal(|ui| {
-                            let before = self.settings.dark;
-                            ui.selectable_value(&mut self.settings.dark, true, t.theme_dark);
-                            ui.selectable_value(&mut self.settings.dark, false, t.theme_light);
-                            if before != self.settings.dark {
-                                theme::apply(ctx, self.settings.dark);
+                            for (theme, name) in [
+                                (ThemePreference::System, t.from_system),
+                                (ThemePreference::Dark, t.theme_dark),
+                                (ThemePreference::Light, t.theme_light),
+                            ] {
+                                ui.selectable_value(&mut s.theme, theme, name);
                             }
                         });
                         ui.end_row();
-                        ui.label(t.history_window);
-                        ui.horizontal(|ui| {
-                            for s in HISTORY_WINDOWS {
-                                let label = t.minutes_n.replace("{n}", &(s / 60).to_string());
-                                ui.selectable_value(&mut self.settings.history_secs, s, label);
-                            }
-                        });
+                        let label = ui.label(t.csv_folder);
+                        let mut dir = s.csv_dir.display().to_string();
+                        let edit = egui::TextEdit::singleline(&mut dir).desired_width(320.0);
+                        if ui.add(edit).labelled_by(label.id).changed() {
+                            s.csv_dir = dir.into();
+                        }
                         ui.end_row();
                     });
                 ui.separator();
-                ui.label(
-                    RichText::new(format!("{} {}", t.app_title, env!("CARGO_PKG_VERSION")))
-                        .strong(),
-                );
-                ui.label(t.about);
+                ui.label(RichText::new(format!("{} {VERSION}", t.app_title)).font(bold(BODY)));
+                small(ui, t.about);
                 ui.hyperlink_to(t.project_page, PROJECT_URL);
             });
-        if !open {
-            self.show_settings = false;
-        }
+        self.show_settings &= open;
     }
 }
 
-fn open_folder(dir: &std::path::Path) {
-    #[cfg(windows)]
-    let program = "explorer";
-    #[cfg(not(windows))]
-    let program = "xdg-open";
-    let _ = std::process::Command::new(program).arg(dir).spawn();
+fn open_folder(dir: &Path) {
+    // It may not exist yet. If it cannot be created, recording says why.
+    let _ = std::fs::create_dir_all(dir);
+    let program = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    if let Ok(mut child) = std::process::Command::new(program).arg(dir).spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{pos2, Event, Pos2, RawInput, Rect, Shape};
+
+    /// Draws a frame without a window and returns the texts in it.
+    fn frame(ctx: &egui::Context, app: &mut App, size: Vec2, pointer: Pos2) -> Vec<String> {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            events: vec![Event::PointerMoved(pointer)],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        let mut texts = Vec::new();
+        let mut shapes: Vec<Shape> = output.shapes.into_iter().map(|s| s.shape).collect();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                Shape::Text(t) => texts.push(t.galley.text().to_string()),
+                Shape::Vec(inner) => shapes.extend(inner),
+                _ => {}
+            }
+        }
+        texts
+    }
+
+    fn app(ctx: &egui::Context, demo: DemoProfile, lang: Lang) -> App {
+        let settings = Settings {
+            interval_ms: 1,
+            ..Settings::default()
+        };
+        let mut app = App::with(ctx, settings, Some(demo), Some(lang));
+        while app.sampler.state().history.series(0).len() < 5 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.sampler.set_interval(60_000);
+        app.show_detail = true;
+        app
+    }
+
+    #[test]
+    fn every_view_draws_with_the_pointer_anywhere() {
+        for demo in [DemoProfile::Mixed, DemoProfile::Single, DemoProfile::Server] {
+            for lang in [Lang::Es, Lang::En] {
+                let ctx = egui::Context::default();
+                let mut app = app(&ctx, demo, lang);
+                for size in [FULL_SIZE, MIN_FULL_SIZE] {
+                    for tab in [
+                        Tab::Nodes,
+                        Tab::History,
+                        Tab::Modules,
+                        Tab::Programs,
+                        Tab::Traffic,
+                    ] {
+                        app.tab = tab;
+                        let mut texts = Vec::new();
+                        for i in 0..40 {
+                            let at = pos2((i * 97 % 1000) as f32, (i * 53 % 740) as f32);
+                            texts = frame(&ctx, &mut app, size, at);
+                        }
+                        assert!(texts.len() > 10, "{demo:?} {:?}", tab as u8);
+                        let odd = texts.iter().find(|t| t.contains('{') || t.contains('}'));
+                        assert_eq!(odd, None);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mini_view_shows_every_node_and_goes_back() {
+        let ctx = egui::Context::default();
+        let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
+        app.set_mini(&ctx, true);
+        let texts = frame(&ctx, &mut app, vec2(MINI_WIDTH, 200.0), pos2(1.0, 1.0));
+        assert!(["Node 0", "Node 1"]
+            .iter()
+            .all(|n| texts.contains(&n.to_string())));
+        app.set_mini(&ctx, false);
+        let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
+        assert!(texts.contains(&"Record CSV".to_string()));
+    }
+
+    #[test]
+    fn provider_error_is_shown() {
+        let ctx = egui::Context::default();
+        let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
+        app.sampler = Sampler::start(|| anyhow::bail!("no counters"), 1000, || {});
+        while app.sampler.state().error.is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
+        assert!(texts.contains(&"no counters".to_string()), "{texts:?}");
+    }
 }

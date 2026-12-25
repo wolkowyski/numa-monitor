@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::{bail, Context, Result};
 
 use crate::cpu::CpuTimes;
-use crate::model::NodeMem;
+use crate::model::{NodeMem, NumaStat};
 
 /// Linux list such as `0-5,12-17` (also `3`, or empty).
 pub fn parse_list(s: &str) -> Result<Vec<u32>> {
@@ -13,55 +13,51 @@ pub fn parse_list(s: &str) -> Result<Vec<u32>> {
     for part in s.trim().split(',').filter(|p| !p.is_empty()) {
         match part.split_once('-') {
             Some((a, b)) => {
-                let a: u32 = a
-                    .parse()
-                    .with_context(|| format!("rango inválido: {part}"))?;
-                let b: u32 = b
-                    .parse()
-                    .with_context(|| format!("rango inválido: {part}"))?;
+                let a: u32 = a.parse().with_context(|| format!("list: {part}"))?;
+                let b: u32 = b.parse().with_context(|| format!("list: {part}"))?;
                 if b < a {
-                    bail!("rango invertido: {part}");
+                    bail!("list: {part}");
                 }
                 out.extend(a..=b);
             }
-            None => out.push(
-                part.parse()
-                    .with_context(|| format!("número inválido: {part}"))?,
-            ),
+            None => out.push(part.parse().with_context(|| format!("list: {part}"))?),
         }
     }
     Ok(out)
 }
 
-/// `/sys/devices/system/node/nodeN/meminfo` → key → bytes.
-/// Lines such as `Node 0 MemTotal:       32768000 kB`.
-pub fn parse_node_meminfo(s: &str) -> Result<HashMap<String, u64>> {
+/// `/proc/meminfo` or `/sys/devices/system/node/nodeN/meminfo` → key → bytes.
+/// Lines such as `MemTotal: 32768000 kB`, with `Node 0` in front for a node.
+pub fn parse_meminfo(s: &str) -> Result<HashMap<String, u64>> {
     let mut m = HashMap::new();
     for line in s.lines().filter(|l| !l.trim().is_empty()) {
-        let mut it = line.split_whitespace();
-        // "Node" "0" "MemTotal:" "32768000" "kB"
-        let (Some(_), Some(_), Some(key), Some(val)) = (it.next(), it.next(), it.next(), it.next())
-        else {
-            bail!("línea de meminfo inválida: {line}");
+        let mut words = line.split_whitespace().peekable();
+        if words.next_if_eq(&"Node").is_some() {
+            words.next();
+        }
+        let (Some(key), Some(value)) = (words.next(), words.next()) else {
+            bail!("meminfo: {line}");
         };
-        let val: u64 = val
-            .parse()
-            .with_context(|| format!("valor inválido: {line}"))?;
-        let mult = if it.next() == Some("kB") { 1024 } else { 1 };
-        m.insert(key.trim_end_matches(':').to_string(), val * mult);
+        let value: u64 = value.parse().with_context(|| format!("meminfo: {line}"))?;
+        let unit = if words.next() == Some("kB") { 1024 } else { 1 };
+        m.insert(key.trim_end_matches(':').to_string(), value * unit);
     }
     Ok(m)
 }
 
-/// Memory of a node from its meminfo.
-pub fn node_mem_from_meminfo(m: &HashMap<String, u64>) -> Result<NodeMem> {
-    let total = *m.get("MemTotal").context("falta MemTotal")?;
+/// Memory of a node, or of the whole system, from its meminfo.
+pub fn memory_from_meminfo(m: &HashMap<String, u64>) -> Result<NodeMem> {
+    let total = *m.get("MemTotal").context("meminfo: MemTotal")?;
     let get = |k: &str| m.get(k).copied().unwrap_or(0);
     let free = get("MemFree");
     let file = get("Active(file)") + get("Inactive(file)");
     // The meminfo of a node has no MemAvailable. It is approximated as what the kernel
     // can free without swap: free memory + file cache + reclaimable slab.
-    let available = (free + file + get("SReclaimable")).min(total);
+    let available = m
+        .get("MemAvailable")
+        .copied()
+        .unwrap_or(free + file + get("SReclaimable"))
+        .min(total);
     Ok(NodeMem {
         total: Some(total),
         available,
@@ -74,10 +70,7 @@ pub fn node_mem_from_meminfo(m: &HashMap<String, u64>) -> Result<NodeMem> {
 /// `/sys/devices/system/node/nodeN/distance`: `10 20`.
 pub fn parse_distance(s: &str) -> Result<Vec<u32>> {
     s.split_whitespace()
-        .map(|v| {
-            v.parse()
-                .with_context(|| format!("distancia inválida: {v}"))
-        })
+        .map(|v| v.parse().with_context(|| format!("distance: {v}")))
         .collect()
 }
 
@@ -91,6 +84,20 @@ pub struct RawNumaStat {
     pub other: u64,
 }
 
+impl RawNumaStat {
+    /// Pages per second since the previous reading.
+    pub fn rates_since(&self, prev: &Self, secs: f64) -> NumaStat {
+        let rate = |before: u64, now: u64| now.saturating_sub(before) as f64 / secs;
+        NumaStat {
+            hit: rate(prev.hit, self.hit),
+            miss: rate(prev.miss, self.miss),
+            foreign: rate(prev.foreign, self.foreign),
+            local: rate(prev.local, self.local),
+            other: rate(prev.other, self.other),
+        }
+    }
+}
+
 pub fn parse_numastat(s: &str) -> Result<RawNumaStat> {
     let mut n = RawNumaStat::default();
     for line in s.lines() {
@@ -100,7 +107,7 @@ pub fn parse_numastat(s: &str) -> Result<RawNumaStat> {
         let v: u64 = v
             .trim()
             .parse()
-            .with_context(|| format!("numastat inválido: {line}"))?;
+            .with_context(|| format!("numastat: {line}"))?;
         match k {
             "numa_hit" => n.hit = v,
             "numa_miss" => n.miss = v,
@@ -111,6 +118,28 @@ pub fn parse_numastat(s: &str) -> Result<RawNumaStat> {
         }
     }
     Ok(n)
+}
+
+/// `/proc/<pid>/numa_maps`: node → bytes of the program's own memory. Lines such as
+/// `7f2a… default anon=3 dirty=3 N0=2 N1=1 kernelpagesize_kB=4`; the ones without
+/// `anon` are files, which are shared with everyone.
+pub fn parse_numa_maps(s: &str) -> BTreeMap<u32, u64> {
+    let mut by_node = BTreeMap::new();
+    for line in s.lines().filter(|l| l.contains(" anon=")) {
+        let pairs = || line.split_whitespace().filter_map(|w| w.split_once('='));
+        let page = pairs()
+            .find(|(k, _)| *k == "kernelpagesize_kB")
+            .and_then(|(_, v)| v.parse::<u64>().ok())
+            .unwrap_or(4)
+            * 1024;
+        for (key, pages) in pairs() {
+            let node = key.strip_prefix('N').and_then(|n| n.parse::<u32>().ok());
+            if let (Some(node), Ok(pages)) = (node, pages.parse::<u64>()) {
+                *by_node.entry(node).or_default() += pages * page;
+            }
+        }
+    }
+    by_node
 }
 
 /// `cpuN` lines of `/proc/stat` → times per CPU.
@@ -180,7 +209,7 @@ Node 0 HugePages_Total:     0
 
     #[test]
     fn meminfo_in_bytes() {
-        let m = parse_node_meminfo(MEMINFO).unwrap();
+        let m = parse_meminfo(MEMINFO).unwrap();
         assert_eq!(m["MemTotal"], 32_768_000 * KIB);
         assert_eq!(m["Active(file)"], 3_000_000 * KIB);
         // Lines without "kB" (counters) are kept as they are.
@@ -189,8 +218,8 @@ Node 0 HugePages_Total:     0
 
     #[test]
     fn meminfo_to_node_memory() {
-        let m = parse_node_meminfo(MEMINFO).unwrap();
-        let n = node_mem_from_meminfo(&m).unwrap();
+        let m = parse_meminfo(MEMINFO).unwrap();
+        let n = memory_from_meminfo(&m).unwrap();
         assert_eq!(n.total, Some(32_768_000 * KIB));
         assert_eq!(n.free, Some(8_000_000 * KIB));
         assert_eq!(n.cached, Some(5_000_000 * KIB));
@@ -207,13 +236,33 @@ Node 0 HugePages_Total:     0
         m.insert("MemTotal".into(), 100);
         m.insert("MemFree".into(), 90);
         m.insert("Active(file)".into(), 50);
-        let n = node_mem_from_meminfo(&m).unwrap();
+        let n = memory_from_meminfo(&m).unwrap();
         assert_eq!(n.available, 100);
     }
 
     #[test]
+    fn whole_system_uses_what_the_kernel_calls_available() {
+        let text = "MemTotal: 1000 kB\nMemFree: 100 kB\nMemAvailable: 700 kB\nCached: 900 kB\n";
+        let n = memory_from_meminfo(&parse_meminfo(text).unwrap()).unwrap();
+        assert_eq!((n.available, n.free), (700 * KIB, Some(100 * KIB)));
+    }
+
+    #[test]
+    fn numa_maps_adds_up_own_pages_per_node() {
+        let maps = "5591 default file=/usr/bin/game mapped=30 N0=30 kernelpagesize_kB=4
+7f01 default anon=6 dirty=6 N0=4 N1=2 kernelpagesize_kB=4
+7f02 default heap anon=1 dirty=1 N1=1 kernelpagesize_kB=2048
+";
+        assert_eq!(
+            parse_numa_maps(maps),
+            BTreeMap::from([(0, 4 * 4 * KIB), (1, (2 * 4 + 2048) * KIB)])
+        );
+        assert!(parse_numa_maps("").is_empty());
+    }
+
+    #[test]
     fn meminfo_without_total_is_an_error() {
-        assert!(node_mem_from_meminfo(&HashMap::new()).is_err());
+        assert!(memory_from_meminfo(&HashMap::new()).is_err());
     }
 
     #[test]

@@ -1,55 +1,142 @@
 //! Linux provider: it only reads files from `/sys` and `/proc`, without root.
 
 pub mod parse;
+mod programs;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 
-use crate::cpu::{usage_pct, CpuTimes};
+use crate::cpu::{CpuMeter, CpuTimes};
 use crate::model::{
-    CpuSample, MemoryInfo, MemorySource, MemoryUnavailable, Node, NodeMem, NodeSample, NumaStat,
-    Sample, Topology,
+    MemoryInfo, MemorySource, MemoryUnavailable, Node, NodeMem, NodeSample, NumaStat, Sample,
+    Topology,
 };
 use crate::provider::NumaProvider;
 use crate::smbios::parse_memory_devices;
 use parse::RawNumaStat;
 
+pub use programs::scan;
+
+const NODES: &str = "sys/devices/system/node";
+
 pub struct LinuxProvider {
     root: PathBuf,
-    prev_cpu: BTreeMap<u32, CpuTimes>,
+    nodes: Vec<Node>,
+    distances: Option<Vec<Vec<u32>>>,
+    /// `/sys` describes the nodes. If not, there is one node with the whole system.
+    has_numa: bool,
+    cpu: CpuMeter,
     prev_numastat: Option<(Instant, HashMap<u32, RawNumaStat>)>,
 }
 
 impl LinuxProvider {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self> {
         Self::with_root(PathBuf::from("/"))
     }
 
     /// Reads `<root>/sys/...` and `<root>/proc/...` (the tests point to fake trees).
-    pub fn with_root(root: PathBuf) -> Self {
-        Self {
+    pub fn with_root(root: PathBuf) -> Result<Self> {
+        let mut p = Self {
             root,
-            prev_cpu: BTreeMap::new(),
+            nodes: Vec::new(),
+            distances: None,
+            has_numa: true,
+            cpu: CpuMeter::default(),
             prev_numastat: None,
+        };
+        let online = p.online_nodes();
+        p.nodes = online.iter().filter_map(|&id| p.node(id)).collect();
+        if p.nodes.is_empty() {
+            p.has_numa = false;
+            p.nodes.push(Node {
+                id: 0,
+                cpus: p.proc_stat()?.into_keys().collect(),
+                has_memory: true,
+            });
+        } else {
+            p.distances = p.read_distances(&online);
         }
-    }
-
-    fn path(&self, rel: &str) -> PathBuf {
-        self.root.join(rel)
+        Ok(p)
     }
 
     fn read(&self, rel: &str) -> Result<String> {
-        let p = self.path(rel);
-        fs::read_to_string(&p).with_context(|| format!("no se pudo leer {}", p.display()))
+        let p = self.root.join(rel);
+        fs::read_to_string(&p).with_context(|| p.display().to_string())
+    }
+
+    fn node_file(&self, id: u32, file: &str) -> Result<String> {
+        self.read(&format!("{NODES}/node{id}/{file}"))
+    }
+
+    /// Online node ids: the `online` file, or the `nodeN` folders if it is missing.
+    fn online_nodes(&self) -> Vec<u32> {
+        if let Some(ids) = self
+            .read(&format!("{NODES}/online"))
+            .ok()
+            .and_then(|s| parse::parse_list(&s).ok())
+        {
+            return ids;
+        }
+        let mut ids: Vec<u32> = fs::read_dir(self.root.join(NODES))
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.ok()?.file_name();
+                name.to_str()?.strip_prefix("node")?.parse().ok()
+            })
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// `None` if `/sys` does not say what the node has, or if it has neither CPUs nor
+    /// memory: some machines keep such a node online and it is not part of any setup.
+    fn node(&self, id: u32) -> Option<Node> {
+        let has_memory = self.node_mem(id).ok()?.total > Some(0);
+        let cpus = parse::parse_list(&self.node_file(id, "cpulist").ok()?).ok()?;
+        (has_memory || !cpus.is_empty()).then_some(Node {
+            id,
+            cpus,
+            has_memory,
+        })
+    }
+
+    /// The matrix of the nodes that are shown. Each file has a column per online node.
+    fn read_distances(&self, online: &[u32]) -> Option<Vec<Vec<u32>>> {
+        self.nodes
+            .iter()
+            .map(|n| {
+                let row = parse::parse_distance(&self.node_file(n.id, "distance").ok()?).ok()?;
+                (row.len() == online.len()).then(|| {
+                    online
+                        .iter()
+                        .zip(row)
+                        .filter(|(id, _)| self.nodes.iter().any(|n| n.id == **id))
+                        .map(|(_, d)| d)
+                        .collect()
+                })
+            })
+            .collect()
+    }
+
+    fn node_mem(&self, id: u32) -> Result<NodeMem> {
+        parse::memory_from_meminfo(&parse::parse_meminfo(&self.node_file(id, "meminfo")?)?)
+    }
+
+    fn proc_stat(&self) -> Result<BTreeMap<u32, CpuTimes>> {
+        let stat = parse::parse_proc_stat(&self.read("proc/stat")?);
+        ensure!(!stat.is_empty(), "/proc/stat: no CPUs");
+        Ok(stat)
     }
 
     /// RAM modules from the raw DMI table. Usually only root can read it.
     fn memory_info(&self) -> MemoryInfo {
-        let reason = match fs::read(self.path("sys/firmware/dmi/tables/DMI")) {
+        let reason = match fs::read(self.root.join("sys/firmware/dmi/tables/DMI")) {
             Ok(table) => {
                 let modules = parse_memory_devices(&table);
                 if !modules.is_empty() {
@@ -58,81 +145,13 @@ impl LinuxProvider {
                         source: MemorySource::Smbios,
                     };
                 }
-                MemoryUnavailable::Error("la tabla DMI no informa módulos de memoria".into())
+                MemoryUnavailable::NoModules
             }
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                MemoryUnavailable::NeedsRoot
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => MemoryUnavailable::NotSupported,
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => MemoryUnavailable::NeedsRoot,
+            Err(e) if e.kind() == ErrorKind::NotFound => MemoryUnavailable::NotSupported,
             Err(e) => MemoryUnavailable::Error(e.to_string()),
         };
         MemoryInfo::Unavailable { reason }
-    }
-
-    fn node_dir(&self) -> PathBuf {
-        self.path("sys/devices/system/node")
-    }
-
-    fn has_numa_sysfs(&self) -> bool {
-        self.node_dir().is_dir()
-    }
-
-    /// Online node ids: the `online` file, or the `nodeN` folders if it is missing.
-    fn node_ids(&self) -> Result<Vec<u32>> {
-        if let Ok(s) = self.read("sys/devices/system/node/online") {
-            return parse::parse_list(&s);
-        }
-        let mut ids: Vec<u32> = fs::read_dir(self.node_dir())?
-            .filter_map(|e| e.ok())
-            .filter_map(|e| e.file_name().to_str()?.strip_prefix("node")?.parse().ok())
-            .collect();
-        ids.sort_unstable();
-        Ok(ids)
-    }
-
-    fn node_file(&self, id: u32, file: &str) -> Result<String> {
-        self.read(&format!("sys/devices/system/node/node{id}/{file}"))
-    }
-
-    fn node_mem(&self, id: u32) -> Result<NodeMem> {
-        let m = parse::parse_node_meminfo(&self.node_file(id, "meminfo")?)?;
-        parse::node_mem_from_meminfo(&m)
-    }
-
-    fn proc_stat(&self) -> Result<BTreeMap<u32, CpuTimes>> {
-        let s = parse::parse_proc_stat(&self.read("proc/stat")?);
-        anyhow::ensure!(!s.is_empty(), "/proc/stat no tiene líneas por CPU");
-        Ok(s)
-    }
-
-    /// Memory of the whole system, for kernels without NUMA.
-    fn proc_meminfo(&self) -> Result<NodeMem> {
-        let text = self.read("proc/meminfo")?;
-        let mut m = HashMap::new();
-        for line in text.lines() {
-            let mut it = line.split_whitespace();
-            if let (Some(k), Some(v)) = (it.next(), it.next()) {
-                if let Ok(v) = v.parse::<u64>() {
-                    m.insert(k.trim_end_matches(':').to_string(), v * 1024);
-                }
-            }
-        }
-        let total = *m
-            .get("MemTotal")
-            .context("falta MemTotal en /proc/meminfo")?;
-        let free = m.get("MemFree").copied();
-        Ok(NodeMem {
-            total: Some(total),
-            available: m
-                .get("MemAvailable")
-                .copied()
-                .or(free)
-                .unwrap_or(0)
-                .min(total),
-            cached: m.get("Cached").copied(),
-            free,
-            modified: m.get("Dirty").copied(),
-        })
     }
 
     fn cpu_model(&self) -> String {
@@ -148,146 +167,75 @@ impl LinuxProvider {
     }
 
     fn os_name(&self) -> String {
-        let pretty = self.read("etc/os-release").ok().and_then(|s| {
+        let distro = self.read("etc/os-release").ok().and_then(|s| {
             s.lines()
                 .find_map(|l| l.strip_prefix("PRETTY_NAME="))
                 .map(|v| v.trim_matches('"').to_string())
         });
         let kernel = self
             .read("proc/sys/kernel/osrelease")
-            .ok()
-            .map(|s| s.trim().to_string());
-        match (pretty, kernel) {
-            (Some(p), Some(k)) => format!("Linux · {p} · kernel {k}"),
-            (Some(p), None) => format!("Linux · {p}"),
-            (None, Some(k)) => format!("Linux · kernel {k}"),
-            (None, None) => "Linux".into(),
+            .map(|s| format!("kernel {}", s.trim()));
+        match (distro, kernel) {
+            (Some(d), Ok(k)) => format!("Linux, {d} ({k})"),
+            (Some(d), Err(_)) => format!("Linux, {d}"),
+            (None, Ok(k)) => format!("Linux ({k})"),
+            (None, Err(_)) => "Linux".into(),
         }
     }
 
-    fn numastat_rates(&mut self, ids: &[u32]) -> HashMap<u32, NumaStat> {
+    fn numastat_rates(&mut self) -> HashMap<u32, NumaStat> {
         let now = Instant::now();
-        let current: HashMap<u32, RawNumaStat> = ids
+        let current: HashMap<u32, RawNumaStat> = self
+            .nodes
             .iter()
-            .filter_map(|&id| {
-                let s = self.node_file(id, "numastat").ok()?;
-                Some((id, parse::parse_numastat(&s).ok()?))
+            .filter_map(|n| {
+                let s = self.node_file(n.id, "numastat").ok()?;
+                Some((n.id, parse::parse_numastat(&s).ok()?))
             })
             .collect();
-        let mut out = HashMap::new();
-        if let Some((t0, prev)) = &self.prev_numastat {
-            let secs = now.duration_since(*t0).as_secs_f64().max(0.001);
-            let rate = |a: u64, b: u64| b.saturating_sub(a) as f64 / secs;
-            for (id, cur) in &current {
-                if let Some(p) = prev.get(id) {
-                    out.insert(
-                        *id,
-                        NumaStat {
-                            hit: rate(p.hit, cur.hit),
-                            miss: rate(p.miss, cur.miss),
-                            foreign: rate(p.foreign, cur.foreign),
-                            local: rate(p.local, cur.local),
-                            other: rate(p.other, cur.other),
-                        },
-                    );
-                }
-            }
-        }
+        let rates = self.prev_numastat.iter().flat_map(|(before, prev)| {
+            let secs = now.duration_since(*before).as_secs_f64().max(0.001);
+            current
+                .iter()
+                .filter_map(move |(id, cur)| Some((*id, cur.rates_since(prev.get(id)?, secs))))
+        });
+        let rates = rates.collect();
         self.prev_numastat = Some((now, current));
-        out
+        rates
     }
-}
-
-impl Default for LinuxProvider {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-fn read_list_file(path: &Path) -> Option<Vec<u32>> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|s| parse::parse_list(&s).ok())
 }
 
 impl NumaProvider for LinuxProvider {
     fn topology(&self) -> Result<Topology> {
-        let stat = self.proc_stat()?;
-        let logical_cpus = stat.len() as u32;
-        let (nodes, distances) = if self.has_numa_sysfs() {
-            let ids = self.node_ids()?;
-            let has_memory = read_list_file(&self.node_dir().join("has_memory"));
-            let mut nodes = Vec::new();
-            for &id in &ids {
-                let cpus = parse::parse_list(&self.node_file(id, "cpulist").unwrap_or_default())?;
-                let mem = match &has_memory {
-                    Some(list) => list.contains(&id),
-                    None => self
-                        .node_mem(id)
-                        .map(|m| m.total.unwrap_or(0) > 0)
-                        .unwrap_or(false),
-                };
-                nodes.push(Node {
-                    id,
-                    cpus,
-                    has_memory: mem,
-                });
-            }
-            let distances: Option<Vec<Vec<u32>>> = ids
-                .iter()
-                .map(|&id| parse::parse_distance(&self.node_file(id, "distance").ok()?).ok())
-                .collect();
-            (nodes, distances)
-        } else {
-            (
-                vec![Node {
-                    id: 0,
-                    cpus: stat.keys().copied().collect(),
-                    has_memory: true,
-                }],
-                None,
-            )
-        };
         Ok(Topology {
             os: self.os_name(),
             cpu_model: self.cpu_model(),
-            logical_cpus,
-            nodes,
-            distances,
+            logical_cpus: self.proc_stat()?.len() as u32,
+            nodes: self.nodes.clone(),
+            distances: self.distances.clone(),
             memory: self.memory_info(),
         })
     }
 
     fn sample(&mut self) -> Result<Sample> {
-        let stat = self.proc_stat()?;
-        let cpus = stat
-            .iter()
-            .map(|(&cpu, &now)| CpuSample {
-                cpu,
-                usage_pct: self
-                    .prev_cpu
-                    .get(&cpu)
-                    .and_then(|&prev| usage_pct(prev, now)),
-            })
-            .collect();
-        self.prev_cpu = stat;
-
-        let nodes = if self.has_numa_sysfs() {
-            let ids = self.node_ids()?;
-            let rates = self.numastat_rates(&ids);
-            ids.iter()
-                .map(|&id| {
+        let cpus = self.cpu.update(self.proc_stat()?);
+        let nodes = if self.has_numa {
+            let mut rates = self.numastat_rates();
+            self.nodes
+                .iter()
+                .map(|n| {
                     Ok(NodeSample {
-                        node: id,
-                        mem: self.node_mem(id)?,
-                        numastat: rates.get(&id).cloned(),
+                        node: n.id,
+                        mem: self.node_mem(n.id)?,
+                        numastat: rates.remove(&n.id),
                     })
                 })
                 .collect::<Result<Vec<_>>>()?
         } else {
+            let meminfo = parse::parse_meminfo(&self.read("proc/meminfo")?)?;
             vec![NodeSample {
                 node: 0,
-                mem: self.proc_meminfo()?,
+                mem: parse::memory_from_meminfo(&meminfo)?,
                 numastat: None,
             }]
         };

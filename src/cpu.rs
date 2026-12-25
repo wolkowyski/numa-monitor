@@ -1,5 +1,9 @@
 //! CPU use from two readings of accumulated counters.
 
+use std::collections::BTreeMap;
+
+use crate::model::{CpuId, CpuSample};
+
 /// Accumulated times of a CPU, in the units of the system: jiffies or 100 ns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CpuTimes {
@@ -16,6 +20,26 @@ pub fn usage_pct(prev: CpuTimes, now: CpuTimes) -> Option<f32> {
     let d_total = (now.total - prev.total) as f64;
     let d_busy = (now.busy - prev.busy) as f64;
     Some((d_busy * 100.0 / d_total).clamp(0.0, 100.0) as f32)
+}
+
+/// Remembers the previous reading of each CPU to give the use since then.
+#[derive(Default)]
+pub struct CpuMeter {
+    prev: BTreeMap<CpuId, CpuTimes>,
+}
+
+impl CpuMeter {
+    pub fn update(&mut self, now: BTreeMap<CpuId, CpuTimes>) -> Vec<CpuSample> {
+        let samples = now
+            .iter()
+            .map(|(&cpu, &times)| CpuSample {
+                cpu,
+                usage_pct: self.prev.get(&cpu).and_then(|&p| usage_pct(p, times)),
+            })
+            .collect();
+        self.prev = now;
+        samples
+    }
 }
 
 #[cfg(test)]

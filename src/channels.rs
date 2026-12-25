@@ -104,11 +104,11 @@ fn compare_nodes(topo: &Topology, sample: Option<&Sample>, dual: u64, single: u6
     let totals = topo
         .nodes
         .iter()
+        .filter(|n| n.has_memory)
         .map(|n| total_of(n.id).map(|t| (n, t)))
         .collect::<Option<Vec<_>>>()?;
     Some(totals.iter().any(|&(node, total)| {
-        node.cpus.is_empty()
-            && node.has_memory
+        node.is_memory_only()
             && near(total, single)
             && near(
                 totals
@@ -124,9 +124,9 @@ fn compare_nodes(topo: &Topology, sample: Option<&Sample>, dual: u64, single: u6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{MemoryModule, MemorySource, MemoryUnavailable, Node, NodeMem, NodeSample};
-
-    const GIB: u64 = 1024 * 1024 * 1024;
+    use crate::model::{
+        MemoryModule, MemorySource, MemoryUnavailable, Node, NodeMem, NodeSample, GIB,
+    };
 
     fn gib(v: f64) -> u64 {
         (v * GIB as f64) as u64
@@ -214,7 +214,7 @@ mod tests {
     fn two(l: ChannelLayout) -> ChannelSplit {
         match l {
             ChannelLayout::TwoChannels(s) => s,
-            other => panic!("se esperaban dos canales: {other:?}"),
+            other => panic!("expected two channels: {other:?}"),
         }
     }
 

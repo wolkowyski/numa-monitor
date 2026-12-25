@@ -1,8 +1,8 @@
 [package]
 name = "numa-monitor"
-version = "1.1.2"
+version = "2.0.0"
 edition = "2021"
-description = "Monitor NUMA: nodos NUMA, RAM y CPU por nodo en vivo, para Windows y Linux"
+description = "Live NUMA nodes, with the RAM, CPU and programs of each one, for Windows and Linux"
 license = "MIT"
 authors = ["Braian Wolkowyski"]
 readme = "README.md"
@@ -12,36 +12,39 @@ categories = ["command-line-utilities", "visualization"]
 
 [dependencies]
 anyhow = "1.0.105"
-chrono = { version = "0.4.45", features = ["serde"] }
+chrono = { version = "0.4.46", features = ["serde"] }
 csv = "1.4.0"
 dirs = "7"
-eframe = { version = "0.38.0", default-features = false, features = [
+eframe = { version = "0.38.1", default-features = false, features = [
     "accesskit",
     "clipboard",
-    "default_fonts",
     "glow",
     "links",
     "persistence",
+    "system_fonts",
     "wayland",
     "x11",
 ] }
-egui_plot = "0.39.0"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 sys-locale = "0.3.2"
 
 [target.'cfg(windows)'.dependencies]
-# En Windows también se incluye wgpu (DirectX 12): si OpenGL no alcanza (máquinas
-# virtuales, escritorio remoto), la app se relanza con ese renderizador.
-eframe = { version = "0.38.0", default-features = false, features = ["wgpu"] }
+# Windows also carries wgpu, only with DirectX 12: when OpenGL is not enough (virtual
+# machines, remote desktop), the app starts again with that renderer.
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features"] }
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
-    "Win32_System_Kernel",
-    "Win32_System_Threading",
-    "Win32_System_SystemInformation",
-    "Win32_System_Performance",
-    "Win32_System_Registry",
     "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Kernel",
+    "Win32_System_Memory",
+    "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -55,6 +58,6 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# El ícono y los datos de versión del .exe se incrustan solo al compilar en Windows.
+# The icon and the version data go into the .exe only when compiling on Windows.
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1.34"

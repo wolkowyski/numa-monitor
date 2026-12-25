@@ -44,7 +44,7 @@ pub fn evaluate(t: &Topology) -> VerdictReport {
     let memory_only: Vec<u32> = t
         .nodes
         .iter()
-        .filter(|n| n.cpus.is_empty() && n.has_memory)
+        .filter(|n| n.is_memory_only())
         .map(|n| n.id)
         .collect();
     let cpus_no_mem: Vec<u32> = t
@@ -100,10 +100,16 @@ pub fn describe(r: &VerdictReport, lang: Lang) -> Vec<(Level, String, String)> {
                 fill(t.verdict_memory_only_detail, *total, nodes),
             )
         }
+        // With a warning, not every node has both CPUs and memory.
+        Verdict::MultiNode { total } if !r.warnings.is_empty() => (
+            Level::Ok,
+            fill(t.verdict_uneven, *total, &[]),
+            t.verdict_uneven_detail.to_string(),
+        ),
         Verdict::MultiNode { total } => (
             Level::Ok,
             fill(t.verdict_multi, *total, &[]),
-            fill(t.verdict_multi_detail, *total, &[]),
+            t.verdict_multi_detail.to_string(),
         ),
         Verdict::SingleNode => (
             Level::Info,
@@ -236,6 +242,7 @@ mod tests {
         assert_eq!(d[0].1, "El sistema ve un solo nodo");
         assert!(d[0].2.contains("Mixed DIMM config extended NUMA domain"));
         let d = describe(&evaluate(&topo(&[(0, 8, true), (1, 8, false)])), Lang::Es);
+        assert_eq!(d[0].1, "NUMA activo: 2 nodos con CPU");
         assert_eq!(d[1].0, Level::Warn);
     }
 

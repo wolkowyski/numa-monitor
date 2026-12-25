@@ -24,32 +24,22 @@ pub struct LiveState {
     pub mem_only_in_use: bool,
 }
 
+/// The busiest node with CPUs and the busiest memory-only one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Pair {
+    pub cpu_node: u32,
+    pub cpu_pct: f32,
+    pub mem_node: u32,
+    pub mem_used: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind")]
 pub enum LiveKind {
-    AllFast {
-        cpu_node: u32,
-        cpu_pct: f32,
-        mem_node: u32,
-        mem_used: u64,
-    },
-    MemOnlyInUse {
-        cpu_node: u32,
-        cpu_pct: f32,
-        mem_node: u32,
-        mem_used: u64,
-    },
-    CpuNodeFull {
-        cpu_node: u32,
-        cpu_pct: f32,
-        mem_node: u32,
-    },
-    Spilling {
-        cpu_node: u32,
-        cpu_pct: f32,
-        mem_node: u32,
-        mem_used: u64,
-    },
+    AllFast(Pair),
+    MemOnlyInUse(Pair),
+    CpuNodeFull(Pair),
+    Spilling(Pair),
     MixedNumaOff {
         small: u64,
         large: u64,
@@ -80,63 +70,48 @@ pub fn live(
     layout: &ChannelLayout,
     prev: LiveState,
 ) -> (Option<LiveLine>, LiveState) {
-    let line = |level, kind| LiveLine {
-        level,
-        kind,
-        single_channel: false,
-    };
     if topo.nodes.len() < 2 {
-        let found = match layout {
-            ChannelLayout::TwoChannels(s) if s.single > 0 => {
-                let sizes = s.per_channel.iter().map(|(_, b)| *b);
-                let kind = LiveKind::MixedNumaOff {
-                    small: sizes.clone().min().unwrap_or(0),
-                    large: sizes.max().unwrap_or(0),
-                    dual: s.dual,
-                    single: s.single,
-                };
-                Some(line(Level::Info, kind))
-            }
-            ChannelLayout::TwoChannels(_) => Some(line(Level::Ok, LiveKind::EvenChannels)),
-            ChannelLayout::OneChannel { .. } => Some(line(Level::Info, LiveKind::OneChannel)),
-            _ => None,
-        };
-        return (found, prev);
+        return (one_node(layout), prev);
     }
 
+    // A node without memory has nothing to fill: it does not take part.
+    let (cpu_nodes, mem_nodes): (Vec<_>, Vec<_>) = topo
+        .nodes
+        .iter()
+        .filter(|n| n.has_memory)
+        .partition(|n| !n.cpus.is_empty());
     let mem = |id: u32| sample.node(id).map(|n| &n.mem);
-    let (cpu_nodes, mem_nodes): (Vec<_>, Vec<_>) =
-        topo.nodes.iter().partition(|n| !n.cpus.is_empty());
-    let mem_nodes: Vec<_> = mem_nodes.into_iter().filter(|n| n.has_memory).collect();
 
     // The busiest node with CPUs; if one of them has no figure, nothing is decided.
-    let Some(cpu_pcts) = cpu_nodes
+    let cpu_pcts: Option<Vec<_>> = cpu_nodes
         .iter()
-        .map(|n| mem(n.id).and_then(|m| m.used_pct()).map(|p| (n.id, p)))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return (None, prev);
-    };
-    let Some((cpu_node, cpu_pct)) = cpu_pcts.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+        .map(|n| Some((n.id, mem(n.id)?.used_pct()?)))
+        .collect();
+    let busiest = cpu_pcts
+        .into_iter()
+        .flatten()
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((cpu_node, cpu_pct)) = busiest else {
         return (None, prev);
     };
 
     if mem_nodes.is_empty() {
-        let kind = LiveKind::BusiestNode {
-            node: cpu_node,
-            pct: cpu_pct,
+        let line = LiveLine {
+            level: Level::Ok,
+            kind: LiveKind::BusiestNode {
+                node: cpu_node,
+                pct: cpu_pct,
+            },
+            single_channel: false,
         };
-        return (Some(line(Level::Ok, kind)), prev);
+        return (Some(line), prev);
     }
 
-    let Some(mem_used) = mem_nodes
+    let mem_used: Option<Vec<_>> = mem_nodes
         .iter()
-        .map(|n| mem(n.id).and_then(|m| m.used()).map(|u| (n.id, u)))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return (None, prev);
-    };
-    let Some((mem_node, mem_used)) = mem_used.into_iter().max_by_key(|&(_, u)| u) else {
+        .map(|n| Some((n.id, mem(n.id)?.used()?)))
+        .collect();
+    let Some((mem_node, mem_used)) = mem_used.into_iter().flatten().max_by_key(|&(_, u)| u) else {
         return (None, prev);
     };
 
@@ -152,118 +127,77 @@ pub fn live(
             mem_used > IN_USE_ENTER
         },
     };
-    let (level, kind) = match (state.cpu_node_full, state.mem_only_in_use) {
-        (false, false) => (
-            Level::Ok,
-            LiveKind::AllFast {
-                cpu_node,
-                cpu_pct,
-                mem_node,
-                mem_used,
-            },
-        ),
-        (false, true) => (
-            Level::Info,
-            LiveKind::MemOnlyInUse {
-                cpu_node,
-                cpu_pct,
-                mem_node,
-                mem_used,
-            },
-        ),
-        (true, false) => (
-            Level::Info,
-            LiveKind::CpuNodeFull {
-                cpu_node,
-                cpu_pct,
-                mem_node,
-            },
-        ),
-        (true, true) => (
-            Level::Warn,
-            LiveKind::Spilling {
-                cpu_node,
-                cpu_pct,
-                mem_node,
-                mem_used,
-            },
-        ),
+    let pair = Pair {
+        cpu_node,
+        cpu_pct,
+        mem_node,
+        mem_used,
     };
-    let single_channel = matches!(layout, ChannelLayout::TwoChannels(s) if s.matches_nodes);
-    (
-        Some(LiveLine {
-            level,
-            kind,
-            single_channel,
-        }),
-        state,
-    )
+    let (level, kind) = match (state.cpu_node_full, state.mem_only_in_use) {
+        (false, false) => (Level::Ok, LiveKind::AllFast(pair)),
+        (false, true) => (Level::Info, LiveKind::MemOnlyInUse(pair)),
+        (true, false) => (Level::Info, LiveKind::CpuNodeFull(pair)),
+        (true, true) => (Level::Warn, LiveKind::Spilling(pair)),
+    };
+    let line = LiveLine {
+        level,
+        kind,
+        single_channel: matches!(layout, ChannelLayout::TwoChannels(s) if s.matches_nodes),
+    };
+    (Some(line), state)
+}
+
+/// With a single node all there is to say comes from the modules.
+fn one_node(layout: &ChannelLayout) -> Option<LiveLine> {
+    let (level, kind) = match layout {
+        ChannelLayout::TwoChannels(s) if s.single > 0 => (
+            Level::Info,
+            LiveKind::MixedNumaOff {
+                small: s.dual / 2,
+                large: s.dual / 2 + s.single,
+                dual: s.dual,
+                single: s.single,
+            },
+        ),
+        ChannelLayout::TwoChannels(_) => (Level::Ok, LiveKind::EvenChannels),
+        ChannelLayout::OneChannel { .. } => (Level::Info, LiveKind::OneChannel),
+        ChannelLayout::ManyChannels | ChannelLayout::Unrecognized => return None,
+    };
+    Some(LiveLine {
+        level,
+        kind,
+        single_channel: false,
+    })
 }
 
 /// Headline and optional detail, in the given language.
 pub fn describe_live(line: &LiveLine, lang: Lang) -> (String, Option<String>) {
     let t = texts(lang);
     let pct = |p: f32| format!("{p:.0} %");
-    let mem_desc = if line.single_channel {
-        t.live_desc_single_channel
-    } else {
-        t.live_desc_memory_only
-    };
-    let fill = |template: &str, cpu_node: u32, p: f32, mem_node: u32, used: u64| {
+    let about = |template: &str, p: &Pair| {
         template
-            .replace("{cpu_node}", &cpu_node.to_string())
-            .replace("{pct}", &pct(p))
-            .replace("{mem_node}", &mem_node.to_string())
-            .replace("{used}", &fmt_gib(used))
-            .replace("{mem_desc}", mem_desc)
+            .replace("{cpu_node}", &p.cpu_node.to_string())
+            .replace("{pct}", &pct(p.cpu_pct))
+            .replace("{mem_node}", &p.mem_node.to_string())
+            .replace("{used}", &fmt_gib(p.mem_used))
+            .replace(
+                "{mem_desc}",
+                if line.single_channel {
+                    t.live_desc_single_channel
+                } else {
+                    t.live_desc_memory_only
+                },
+            )
     };
     match &line.kind {
-        LiveKind::AllFast {
-            cpu_node,
-            cpu_pct,
-            mem_node,
-            mem_used,
-        } => (
-            fill(t.live_all_fast, *cpu_node, *cpu_pct, *mem_node, *mem_used),
-            None,
-        ),
-        LiveKind::MemOnlyInUse {
-            cpu_node,
-            cpu_pct,
-            mem_node,
-            mem_used,
-        } => (
-            fill(
-                t.live_mem_only_in_use,
-                *cpu_node,
-                *cpu_pct,
-                *mem_node,
-                *mem_used,
-            ),
-            None,
-        ),
-        LiveKind::CpuNodeFull {
-            cpu_node,
-            cpu_pct,
-            mem_node,
-        } => (
-            fill(t.live_cpu_full, *cpu_node, *cpu_pct, *mem_node, 0),
-            None,
-        ),
-        LiveKind::Spilling {
-            cpu_node,
-            cpu_pct,
-            mem_node,
-            mem_used,
-        } => (
-            fill(t.live_spilling, *cpu_node, *cpu_pct, *mem_node, *mem_used),
-            Some(fill(
-                t.live_spilling_detail,
-                *cpu_node,
-                *cpu_pct,
-                *mem_node,
-                *mem_used,
-            )),
+        // Only a confirmed split allows calling one part "the fast one".
+        LiveKind::AllFast(p) if line.single_channel => (about(t.live_all_fast, p), None),
+        LiveKind::AllFast(p) => (about(t.live_all_near, p), None),
+        LiveKind::MemOnlyInUse(p) => (about(t.live_mem_only_in_use, p), None),
+        LiveKind::CpuNodeFull(p) => (about(t.live_cpu_full, p), None),
+        LiveKind::Spilling(p) => (
+            about(t.live_spilling, p),
+            Some(about(t.live_spilling_detail, p)),
         ),
         LiveKind::MixedNumaOff {
             small,
@@ -293,9 +227,7 @@ pub fn describe_live(line: &LiveLine, lang: Lang) -> (String, Option<String>) {
 mod tests {
     use super::*;
     use crate::channels::ChannelSplit;
-    use crate::model::{MemoryInfo, MemoryUnavailable, Node, NodeMem, NodeSample};
-
-    const GIB: u64 = 1024 * 1024 * 1024;
+    use crate::model::{MemoryInfo, MemoryUnavailable, Node, NodeMem, NodeSample, GIB};
 
     fn gib(v: f64) -> u64 {
         (v * GIB as f64) as u64
@@ -372,7 +304,7 @@ mod tests {
         prev: LiveState,
     ) -> (LiveLine, LiveState) {
         let (line, state) = live(t, s, layout, prev);
-        (line.expect("se esperaba una línea"), state)
+        (line.expect("expected a line"), state)
     }
 
     #[test]
@@ -381,11 +313,11 @@ mod tests {
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
         assert!(matches!(
             line.kind,
-            LiveKind::AllFast {
+            LiveKind::AllFast(Pair {
                 cpu_node: 0,
                 mem_node: 1,
                 ..
-            }
+            })
         ));
         assert_eq!(line.level, Level::Ok);
         let (title, _) = describe_live(&line, Lang::Es);
@@ -399,7 +331,7 @@ mod tests {
     fn node_1_in_use_without_pressure() {
         let (t, s) = mixed(49.0, 3.2);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
-        assert!(matches!(line.kind, LiveKind::MemOnlyInUse { .. }));
+        assert!(matches!(line.kind, LiveKind::MemOnlyInUse(_)));
         assert_eq!(line.level, Level::Info);
         assert!(describe_live(&line, Lang::Es).0.contains("3.2 GiB"));
     }
@@ -408,7 +340,7 @@ mod tests {
     fn full_without_spilling() {
         let (t, s) = mixed(93.0, 0.4);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
-        assert!(matches!(line.kind, LiveKind::CpuNodeFull { .. }));
+        assert!(matches!(line.kind, LiveKind::CpuNodeFull(_)));
         assert_eq!(line.level, Level::Info);
     }
 
@@ -416,7 +348,7 @@ mod tests {
     fn spilling() {
         let (t, s) = mixed(93.0, 3.2);
         let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
-        assert!(matches!(line.kind, LiveKind::Spilling { .. }));
+        assert!(matches!(line.kind, LiveKind::Spilling(_)));
         assert_eq!(line.level, Level::Warn);
         let (title, detail) = describe_live(&line, Lang::Es);
         assert!(
@@ -445,31 +377,31 @@ mod tests {
         for pct in [91.0, 89.0, 91.0, 89.0] {
             let (t, s) = mixed(pct, 3.2);
             let (line, next) = run(&t, &s, &layout, state);
-            assert!(matches!(line.kind, LiveKind::Spilling { .. }), "a {pct} %");
+            assert!(matches!(line.kind, LiveKind::Spilling(_)), "at {pct} %");
             state = next;
         }
         let (t, s) = mixed(84.0, 3.2);
         let (line, next) = run(&t, &s, &layout, state);
-        assert!(matches!(line.kind, LiveKind::MemOnlyInUse { .. }));
+        assert!(matches!(line.kind, LiveKind::MemOnlyInUse(_)));
         state = next;
 
         for used in [1.1, 0.9, 1.1] {
             let (t, s) = mixed(49.0, used);
             let (line, next) = run(&t, &s, &layout, state);
             assert!(
-                matches!(line.kind, LiveKind::MemOnlyInUse { .. }),
-                "con {used} GiB"
+                matches!(line.kind, LiveKind::MemOnlyInUse(_)),
+                "with {used} GiB"
             );
             state = next;
         }
         let (t, s) = mixed(49.0, 0.7);
         let (line, _) = run(&t, &s, &layout, state);
-        assert!(matches!(line.kind, LiveKind::AllFast { .. }));
+        assert!(matches!(line.kind, LiveKind::AllFast(_)));
 
         // From scratch, 89 % and 0.9 GiB do not count yet.
         let (t, s) = mixed(89.0, 0.9);
         let (line, _) = run(&t, &s, &layout, LiveState::default());
-        assert!(matches!(line.kind, LiveKind::AllFast { .. }));
+        assert!(matches!(line.kind, LiveKind::AllFast(_)));
     }
 
     #[test]
@@ -551,5 +483,27 @@ mod tests {
             live(&t, &s, &ChannelLayout::Unrecognized, prev),
             (None, prev)
         );
+    }
+
+    #[test]
+    fn node_without_memory_does_not_hide_the_line() {
+        let (mut t, s) = build(&[(0, 8, Some(32.0), 8.0), (1, 8, Some(0.0), 0.0)]);
+        t.nodes[1].has_memory = false;
+        let (line, _) = run(&t, &s, &ChannelLayout::Unrecognized, LiveState::default());
+        assert!(
+            matches!(line.kind, LiveKind::BusiestNode { node: 0, .. }),
+            "{line:?}"
+        );
+    }
+
+    #[test]
+    fn calls_it_fast_only_when_the_split_is_confirmed() {
+        let (t, s) = mixed(49.0, 0.4);
+        let title = |layout| {
+            let (line, _) = run(&t, &s, &layout, LiveState::default());
+            describe_live(&line, Lang::En).0
+        };
+        assert!(!title(ChannelLayout::Unrecognized).contains("fast"));
+        assert!(title(split(32 * GIB, 16 * GIB, true)).contains("fast"));
     }
 }

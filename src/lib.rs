@@ -8,6 +8,7 @@ pub mod diagnose;
 pub mod history;
 pub mod i18n;
 pub mod model;
+pub mod programs;
 pub mod provider;
 pub mod report;
 pub mod sampler;

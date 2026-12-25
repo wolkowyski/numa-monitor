@@ -118,8 +118,8 @@ fn mem_type_name(code: u8) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::GIB;
 
-    const GIB: u64 = 1024 * 1024 * 1024;
     const FIXTURE: &[u8] = include_bytes!("../tests/fixtures/smbios/ryzen-mixed-type17.bin");
 
     /// Builds a type 17 structure of `len` bytes with `fields` (offset, bytes) and its strings.
@@ -198,11 +198,11 @@ mod tests {
         let mut seen_end = false;
         while i + 4 <= FIXTURE.len() {
             let (ty, len) = (FIXTURE[i], FIXTURE[i + 1] as usize);
-            assert!(ty == 17 || ty == 127, "estructura tipo {ty} en el fixture");
+            assert!(ty == 17 || ty == 127, "structure type {ty} in the fixture");
             if ty == 17 {
                 for off in [0x18, 0x19, 0x2B] {
                     if off < len {
-                        assert_eq!(FIXTURE[i + off], 0, "string en el offset {off:#x}");
+                        assert_eq!(FIXTURE[i + off], 0, "string at offset {off:#x}");
                     }
                 }
             }

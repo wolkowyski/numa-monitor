@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -12,11 +12,13 @@ use crate::model::{Sample, Topology};
 use crate::provider::NumaProvider;
 
 /// History kept in memory (one hour).
-pub const HISTORY_SECS: f64 = 600.0;
+pub const HISTORY_SECS: f64 = 3600.0;
 
+#[derive(Clone)]
 pub struct State {
-    pub topology: Topology,
-    pub latest: Option<Sample>,
+    /// `None` until the provider opens. If it stays so, `error` says why.
+    pub topology: Option<Arc<Topology>>,
+    pub latest: Option<Arc<Sample>>,
     pub history: History,
     /// Why the last reading failed, if it did. The next good one clears it.
     pub error: Option<String>,
@@ -25,149 +27,169 @@ pub struct State {
     pub csv_error: Option<String>,
 }
 
-pub type Shared = Arc<Mutex<State>>;
-
-type CsvSlot = Arc<Mutex<Option<CsvLogger>>>;
+/// What the interface and the sampling thread have in common.
+struct Shared {
+    state: Mutex<State>,
+    /// The CSV has its own lock: a slow disk does not hold the state the interface reads.
+    csv: Mutex<Option<CsvLogger>>,
+    interval_ms: AtomicU64,
+    stop: AtomicBool,
+}
 
 pub struct Sampler {
-    shared: Shared,
-    /// The CSV has its own lock: a slow disk does not hold the state the interface reads.
-    csv: CsvSlot,
-    interval_ms: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
+    shared: Arc<Shared>,
     handle: Option<JoinHandle<()>>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Sampler {
+    /// `open` runs on the new thread, so a slow provider does not delay the window.
     pub fn start(
-        provider: Box<dyn NumaProvider>,
+        open: impl FnOnce() -> anyhow::Result<Box<dyn NumaProvider>> + Send + 'static,
         interval_ms: u64,
-        on_update: Box<dyn Fn() + Send>,
-    ) -> anyhow::Result<Self> {
-        let mut provider = provider;
-        let topology = provider.topology()?;
-        let shared: Shared = Arc::new(Mutex::new(State {
-            topology: topology.clone(),
-            latest: None,
-            history: History::new(HISTORY_SECS),
-            error: None,
-            csv_path: None,
-            csv_error: None,
-        }));
-        let csv: CsvSlot = Arc::new(Mutex::new(None));
-        let interval = Arc::new(AtomicU64::new(interval_ms));
-        let stop = Arc::new(AtomicBool::new(false));
-        let handle = {
-            let (shared, csv, interval, stop) =
-                (shared.clone(), csv.clone(), interval.clone(), stop.clone());
-            std::thread::Builder::new()
-                .name("numa-sampler".into())
-                .spawn(move || {
-                    let start = Instant::now();
-                    while !stop.load(Ordering::Relaxed) {
-                        let tick = Instant::now();
-                        match provider.sample() {
-                            Ok(sample) => {
-                                let t = start.elapsed().as_secs_f64();
-                                record(&mut lock(&shared), sample.clone(), t);
-                                write_csv(&csv, &shared, &topology, &sample);
-                            }
-                            Err(e) => lock(&shared).error = Some(format!("{e:#}")),
-                        }
-                        on_update();
-                        loop {
-                            let wait = Duration::from_millis(interval.load(Ordering::Relaxed));
-                            let elapsed = tick.elapsed();
-                            if stop.load(Ordering::Relaxed) || elapsed >= wait {
-                                break;
-                            }
-                            std::thread::sleep((wait - elapsed).min(Duration::from_millis(50)));
-                        }
-                    }
-                })?
-        };
-        Ok(Self {
+        on_update: impl Fn() + Send + 'static,
+    ) -> Self {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                topology: None,
+                latest: None,
+                history: History::new(HISTORY_SECS),
+                error: None,
+                csv_path: None,
+                csv_error: None,
+            }),
+            csv: Mutex::new(None),
+            interval_ms: AtomicU64::new(interval_ms),
+            stop: AtomicBool::new(false),
+        });
+        let thread_shared = shared.clone();
+        let handle = std::thread::spawn(move || {
+            if let Err(e) = run(&thread_shared, open, &on_update) {
+                lock(&thread_shared.state).error = Some(format!("{e:#}"));
+                on_update();
+            }
+        });
+        Self {
             shared,
-            csv,
-            interval_ms: interval,
-            stop,
             handle: Some(handle),
-        })
+        }
     }
 
     pub fn set_interval(&self, ms: u64) {
-        self.interval_ms.store(ms.max(1), Ordering::Relaxed);
+        self.shared.interval_ms.store(ms.max(1), Ordering::Relaxed);
+        self.wake();
     }
 
-    pub fn shared(&self) -> Shared {
-        self.shared.clone()
+    pub fn state(&self) -> State {
+        lock(&self.shared.state).clone()
     }
 
-    /// Starts recording to a new CSV inside `dir` and returns its path.
-    pub fn start_csv(&self, dir: &Path) -> anyhow::Result<PathBuf> {
-        let logger = CsvLogger::create(dir, chrono::Local::now())?;
-        let path = logger.path().to_path_buf();
-        *lock(&self.csv) = Some(logger);
-        let mut st = lock(&self.shared);
-        st.csv_path = Some(path.clone());
-        st.csv_error = None;
-        Ok(path)
+    /// Starts recording to a new CSV inside `dir`. If it cannot, `csv_error` says why.
+    pub fn start_csv(&self, dir: &Path) {
+        let created = CsvLogger::create(dir, chrono::Local::now());
+        // The state goes first: if the sampler fails to write right away, its error stays.
+        let mut state = lock(&self.shared.state);
+        match created {
+            Ok(logger) => {
+                state.csv_path = Some(logger.path().to_path_buf());
+                state.csv_error = None;
+                drop(state);
+                *lock(&self.shared.csv) = Some(logger);
+            }
+            Err(e) => state.csv_error = Some(format!("{e:#}")),
+        }
     }
 
     pub fn stop_csv(&self) {
-        *lock(&self.csv) = None;
-        lock(&self.shared).csv_path = None;
+        *lock(&self.shared.csv) = None;
+        lock(&self.shared.state).csv_path = None;
     }
-}
 
-fn record(st: &mut State, sample: Sample, t: f64) {
-    for n in &sample.nodes {
-        let cpu_pct = st
-            .topology
-            .node(n.node)
-            .and_then(|node| sample.node_cpu_avg(node));
-        st.history.push(
-            t,
-            n.node,
-            Point {
-                t,
-                mem_pct: n.mem.used_pct(),
-                cpu_pct,
-            },
-        );
-    }
-    st.latest = Some(sample);
-    st.error = None;
-}
-
-/// Writes the sample to the CSV without holding the state. A failure ends the recording.
-fn write_csv(
-    csv: &Mutex<Option<CsvLogger>>,
-    shared: &Shared,
-    topology: &Topology,
-    sample: &Sample,
-) {
-    let mut guard = lock(csv);
-    let Some(logger) = guard.as_mut() else { return };
-    if let Err(e) = logger.write(topology, sample) {
-        *guard = None;
-        drop(guard);
-        let mut st = lock(shared);
-        st.csv_error = Some(format!("{e:#}"));
-        st.csv_path = None;
+    fn wake(&self) {
+        if let Some(h) = &self.handle {
+            h.thread().unpark();
+        }
     }
 }
 
 impl Drop for Sampler {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::Relaxed);
+        self.wake();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+    }
+}
+
+/// Samples until told to stop. Only a provider that cannot open ends it with an error.
+fn run(
+    shared: &Shared,
+    open: impl FnOnce() -> anyhow::Result<Box<dyn NumaProvider>>,
+    on_update: &impl Fn(),
+) -> anyhow::Result<()> {
+    let mut provider = open()?;
+    let topology = Arc::new(provider.topology()?);
+    lock(&shared.state).topology = Some(topology.clone());
+    let start = Instant::now();
+    while !shared.stop.load(Ordering::Relaxed) {
+        let tick = Instant::now();
+        match provider.sample() {
+            Ok(sample) => {
+                let sample = Arc::new(sample);
+                record(
+                    &mut lock(&shared.state),
+                    &topology,
+                    &sample,
+                    start.elapsed().as_secs_f64(),
+                );
+                write_csv(shared, &topology, &sample);
+            }
+            Err(e) => lock(&shared.state).error = Some(format!("{e:#}")),
+        }
+        on_update();
+        // Changing the interval or closing unparks the thread, so it can sleep all the way.
+        while !shared.stop.load(Ordering::Relaxed) {
+            let interval = Duration::from_millis(shared.interval_ms.load(Ordering::Relaxed));
+            let Some(left) = interval.checked_sub(tick.elapsed()) else {
+                break;
+            };
+            std::thread::park_timeout(left);
+        }
+    }
+    Ok(())
+}
+
+fn record(state: &mut State, topology: &Topology, sample: &Arc<Sample>, t: f64) {
+    for n in &sample.nodes {
+        let node = topology.node(n.node);
+        state.history.push(
+            n.node,
+            Point {
+                t,
+                mem_pct: n.mem.used_pct(),
+                cpu_pct: node.and_then(|node| sample.node_cpu_avg(node)),
+            },
+        );
+    }
+    state.history.track_peaks(sample);
+    state.latest = Some(sample.clone());
+    state.error = None;
+}
+
+/// Writes the sample to the CSV without holding the state. A failure ends the recording.
+fn write_csv(shared: &Shared, topology: &Topology, sample: &Sample) {
+    let mut csv = lock(&shared.csv);
+    let Some(logger) = csv.as_mut() else { return };
+    if let Err(e) = logger.write(topology, sample) {
+        *csv = None;
+        drop(csv);
+        let mut state = lock(&shared.state);
+        state.csv_error = Some(format!("{e:#}"));
+        state.csv_path = None;
     }
 }
 
@@ -177,8 +199,8 @@ mod tests {
     use crate::provider::demo::{DemoProfile, DemoProvider};
     use std::sync::atomic::AtomicUsize;
 
-    fn demo() -> Box<dyn NumaProvider> {
-        Box::new(DemoProvider::new(DemoProfile::Mixed, 3))
+    fn demo() -> anyhow::Result<Box<dyn NumaProvider>> {
+        Ok(Box::new(DemoProvider::new(DemoProfile::Mixed, 3)))
     }
 
     fn wait_until(timeout_ms: u64, mut f: impl FnMut() -> bool) -> bool {
@@ -192,31 +214,24 @@ mod tests {
         false
     }
 
+    fn samples(s: &Sampler) -> usize {
+        s.state().history.series(0).len()
+    }
+
     #[test]
     fn collects_samples_and_notifies() {
         let calls = Arc::new(AtomicUsize::new(0));
         let c = calls.clone();
-        let s = Sampler::start(
-            demo(),
-            20,
-            Box::new(move || {
-                c.fetch_add(1, Ordering::SeqCst);
-            }),
-        )
-        .unwrap();
-        let sh = s.shared();
-        assert!(wait_until(2000, || sh
-            .lock()
-            .unwrap()
-            .history
-            .series(1)
-            .len()
-            >= 5));
-        let st = sh.lock().unwrap();
+        let s = Sampler::start(demo, 20, move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+        assert!(wait_until(2000, || samples(&s) >= 5));
+        let st = s.state();
         assert!(st.latest.is_some());
-        assert_eq!(st.topology.nodes.len(), 2);
-        assert!(st.history.series(0).len() >= 5);
-        assert!(calls.load(Ordering::SeqCst) >= 5);
+        assert_eq!(st.topology.unwrap().nodes.len(), 2);
+        assert!(st.history.series(1).len() >= 5);
+        assert!(st.history.peak(1).is_some());
+        assert!(wait_until(500, || calls.load(Ordering::SeqCst) >= 5));
     }
 
     /// Fails on every second call to `sample()`.
@@ -232,7 +247,7 @@ mod tests {
         fn sample(&mut self) -> anyhow::Result<Sample> {
             self.n += 1;
             if self.n.is_multiple_of(2) {
-                anyhow::bail!("lectura fallida de prueba")
+                anyhow::bail!("test failure")
             }
             self.inner.sample()
         }
@@ -240,69 +255,41 @@ mod tests {
 
     #[test]
     fn recovers_from_failed_readings() {
-        let p = Flaky {
-            inner: DemoProvider::new(DemoProfile::Mixed, 1),
-            n: 0,
+        let open = || -> anyhow::Result<Box<dyn NumaProvider>> {
+            Ok(Box::new(Flaky {
+                inner: DemoProvider::new(DemoProfile::Mixed, 1),
+                n: 0,
+            }))
         };
-        let s = Sampler::start(Box::new(p), 20, Box::new(|| {})).unwrap();
-        let sh = s.shared();
-        assert!(wait_until(2000, || sh.lock().unwrap().error.is_some()));
-        assert!(
-            sh.lock().unwrap().latest.is_some(),
-            "conserva la última muestra buena"
-        );
-        assert!(wait_until(2000, || sh.lock().unwrap().error.is_none()));
-        let n = sh.lock().unwrap().history.series(0).len();
-        assert!(wait_until(2000, || sh
-            .lock()
-            .unwrap()
-            .history
-            .series(0)
-            .len()
-            > n + 2));
-    }
-
-    struct BadTopology;
-
-    impl NumaProvider for BadTopology {
-        fn topology(&self) -> anyhow::Result<Topology> {
-            anyhow::bail!("sin topología")
-        }
-        fn sample(&mut self) -> anyhow::Result<Sample> {
-            anyhow::bail!("nunca")
-        }
+        let s = Sampler::start(open, 20, || {});
+        assert!(wait_until(2000, || s.state().error.is_some()));
+        assert!(s.state().latest.is_some(), "keeps the last good sample");
+        assert!(wait_until(2000, || s.state().error.is_none()));
+        let n = samples(&s);
+        assert!(wait_until(2000, || samples(&s) > n + 2));
     }
 
     #[test]
-    fn failed_topology_is_an_error() {
-        assert!(Sampler::start(Box::new(BadTopology), 20, Box::new(|| {})).is_err());
+    fn provider_that_does_not_open_leaves_the_reason() {
+        let s = Sampler::start(|| anyhow::bail!("no provider"), 20, || {});
+        assert!(wait_until(2000, || s.state().error.is_some()));
+        assert_eq!(s.state().error.as_deref(), Some("no provider"));
+        assert!(s.state().topology.is_none());
     }
 
     #[test]
     fn changes_interval_and_closes_at_once() {
-        let s = Sampler::start(demo(), 5_000, Box::new(|| {})).unwrap();
-        let sh = s.shared();
+        let s = Sampler::start(demo, 5_000, || {});
         // At 5 s there is only the first sample.
-        assert!(wait_until(500, || sh
-            .lock()
-            .unwrap()
-            .history
-            .series(0)
-            .len()
-            == 1));
+        assert!(wait_until(500, || samples(&s) == 1));
         s.set_interval(20);
-        assert!(wait_until(2000, || sh
-            .lock()
-            .unwrap()
-            .history
-            .series(0)
-            .len()
-            >= 4));
+        assert!(wait_until(2000, || samples(&s) >= 4));
+        s.set_interval(5_000);
         let t = Instant::now();
         drop(s);
         assert!(
             t.elapsed() < Duration::from_millis(500),
-            "drop tardó {:?}",
+            "drop took {:?}",
             t.elapsed()
         );
     }
@@ -310,20 +297,18 @@ mod tests {
     #[test]
     fn slow_csv_does_not_block_the_state() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Sampler::start(demo(), 10, Box::new(|| {})).unwrap();
-        s.start_csv(dir.path()).unwrap();
-        let sh = s.shared();
+        let s = Sampler::start(demo, 10, || {});
+        s.start_csv(dir.path());
         // Pretends the disk is slow: the CSV stays busy for 300 ms.
-        let guard = s.csv.lock().unwrap();
+        let guard = s.shared.csv.lock().unwrap();
         let t = Instant::now();
         while t.elapsed() < Duration::from_millis(300) {
-            let lock_wait = Instant::now();
-            let _st = sh.lock().unwrap();
+            let asked = Instant::now();
+            let _state = s.state();
             assert!(
-                lock_wait.elapsed() < Duration::from_millis(50),
-                "la interfaz quedaría trabada"
+                asked.elapsed() < Duration::from_millis(50),
+                "the interface would freeze"
             );
-            drop(_st);
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(guard);
@@ -332,21 +317,29 @@ mod tests {
     #[test]
     fn records_a_csv() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Sampler::start(demo(), 20, Box::new(|| {})).unwrap();
-        let path = s.start_csv(dir.path()).unwrap();
-        let sh = s.shared();
-        let n = sh.lock().unwrap().history.series(0).len();
-        assert!(wait_until(2000, || sh
-            .lock()
-            .unwrap()
-            .history
-            .series(0)
-            .len()
-            > n + 3));
-        assert_eq!(sh.lock().unwrap().csv_path.as_deref(), Some(path.as_path()));
+        let s = Sampler::start(demo, 20, || {});
+        s.start_csv(dir.path());
+        let path = s.state().csv_path.expect("recording");
+        let n = samples(&s);
+        assert!(wait_until(2000, || samples(&s) > n + 3));
         s.stop_csv();
-        assert!(sh.lock().unwrap().csv_path.is_none());
+        assert!(s.state().csv_path.is_none());
         let lines = std::fs::read_to_string(path).unwrap().lines().count();
-        assert!(lines > 2 * 3, "{lines} líneas");
+        assert!(lines > 2 * 3, "{lines} lines");
+    }
+
+    #[test]
+    fn folder_that_cannot_be_written_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("not-a-folder");
+        std::fs::write(&file, "x").unwrap();
+        let s = Sampler::start(demo, 20, || {});
+        s.start_csv(&file.join("sessions"));
+        let st = s.state();
+        assert!(st.csv_path.is_none());
+        assert!(st.csv_error.unwrap().contains("not-a-folder"));
+        // Choosing a good folder clears the error.
+        s.start_csv(dir.path());
+        assert!(s.state().csv_error.is_none());
     }
 }
