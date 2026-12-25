@@ -78,7 +78,7 @@ jobs:
           cp target/release/numa-monitor LICENSE assets/README.txt "$name/"
           cp assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
           tar czf "$name.tar.gz" "$name"
-          ./.github/open-window.sh "$name/numa-monitor"
+          sh .github/open-window.sh "$name/numa-monitor"
       - uses: actions/upload-artifact@v7
         with:
           name: linux

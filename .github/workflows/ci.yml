@@ -51,4 +51,4 @@ jobs:
         run: ./.github/open-window.ps1 target/debug/numa-monitor.exe
       - name: The window opens (Linux)
         if: runner.os == 'Linux'
-        run: ./.github/open-window.sh target/debug/numa-monitor
+        run: sh .github/open-window.sh target/debug/numa-monitor
