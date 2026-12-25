@@ -5,14 +5,14 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   check-version:
-    # El tag tiene que coincidir con la versión de Cargo.toml y tener su entrada en CHANGELOG.md.
+    # The tag has to match the version in Cargo.toml and have its entry in CHANGELOG.md.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -20,11 +20,11 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           cargo_version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
           if [ "$tag" != "$cargo_version" ]; then
-            echo "::error::El tag $GITHUB_REF_NAME no coincide con la versión de Cargo.toml ($cargo_version)"
+            echo "::error::The tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($cargo_version)"
             exit 1
           fi
           if ! grep -q "^## \[$tag\]" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md no tiene una sección para $tag"
+            echo "::error::CHANGELOG.md has no section for $tag"
             exit 1
           fi
 
@@ -37,39 +37,43 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo build --release
-      - name: Empaquetar
+      - name: Package
         shell: pwsh
         run: |
           $name = "numa-monitor-${{ github.ref_name }}-windows-x64"
           New-Item -ItemType Directory -Path $name | Out-Null
-          Copy-Item target/release/numa-monitor.exe, README.md, README.en.md, LICENSE -Destination $name
+          Copy-Item target/release/numa-monitor.exe, LICENSE, assets/README.txt -Destination $name
+          Copy-Item assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
           Compress-Archive -Path $name -DestinationPath "$name.zip"
+          ./.github/open-window.ps1 "$name/numa-monitor.exe"
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: numa-monitor-*-windows-x64.zip
 
   linux:
-    # Ubuntu 22.04: glibc más vieja, el binario funciona en más distros.
+    # Ubuntu 22.04: with an older glibc the binary works on more distributions.
     needs: check-version
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Dependencias de sistema
+      - name: System libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev \
+            xvfb libgl1-mesa-dri libxkbcommon-x11-0
       - run: cargo test
       - run: cargo build --release
-      - name: Empaquetar
+      - name: Package
         run: |
           name="numa-monitor-${{ github.ref_name }}-linux-x64"
           mkdir "$name"
-          cp target/release/numa-monitor README.md README.en.md LICENSE "$name/"
-          chmod +x "$name/numa-monitor"
+          cp target/release/numa-monitor LICENSE assets/README.txt "$name/"
+          cp assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
           tar czf "$name.tar.gz" "$name"
+          ./.github/open-window.sh "$name/numa-monitor"
       - uses: actions/upload-artifact@v7
         with:
           name: linux
@@ -78,14 +82,16 @@ jobs:
   release:
     needs: [windows, linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - name: Sumas SHA-256
+      - name: SHA-256 sums
         run: sha256sum numa-monitor-*.zip numa-monitor-*.tar.gz > SHA256SUMS.txt
-      - name: Notas del release desde CHANGELOG.md
+      - name: Release notes from CHANGELOG.md
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '
@@ -93,7 +99,6 @@ jobs:
             on && /^## \[/ {exit}
             on {print}
           ' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "Versión $version" > notes.md
           cat notes.md
       - uses: softprops/action-gh-release@v3
         with:

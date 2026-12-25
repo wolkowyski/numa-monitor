@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -22,18 +25,27 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Dependencias de sistema (Linux)
+      - name: System libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev \
+            xvfb libgl1-mesa-dri libxkbcommon-x11-0
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
-      - name: Reporte en modo demo (los tres perfiles)
+      - name: Console modes, with every demo profile and with this machine
         shell: bash
         run: |
-          for profile in mixed single server; do
-            cargo run --quiet -- --demo=$profile --report --json > /dev/null
+          for source in --demo=mixed --demo=single --demo=server ""; do
+            cargo run --quiet -- $source --report --json > /dev/null
+            cargo run --quiet -- $source --report
           done
-          cargo run --quiet -- --demo --report
+          cargo run --quiet -- --demo --programs
+      - name: The window opens (Windows, without OpenGL)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/open-window.ps1 target/debug/numa-monitor.exe
+      - name: The window opens (Linux)
+        if: runner.os == 'Linux'
+        run: ./.github/open-window.sh target/debug/numa-monitor
