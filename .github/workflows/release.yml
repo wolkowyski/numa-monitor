@@ -47,6 +47,7 @@ jobs:
           New-Item -ItemType Directory -Path $name | Out-Null
           Copy-Item target/release/numa-monitor.exe, LICENSE, assets/README.txt -Destination $name
           Copy-Item assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
+          Copy-Item assets/fonts/MIT-fluent-icons.txt "$name/LICENSE-Fluent-icons.txt"
           python .github/third-party.py x86_64-pc-windows-msvc "$name/THIRD-PARTY.txt"
           Compress-Archive -Path $name -DestinationPath "$name.zip"
           ./.github/open-window.ps1 "$name/numa-monitor.exe"
@@ -78,6 +79,7 @@ jobs:
           mkdir "$name"
           cp target/release/numa-monitor LICENSE assets/README.txt "$name/"
           cp assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
+          cp assets/fonts/MIT-fluent-icons.txt "$name/LICENSE-Fluent-icons.txt"
           python3 .github/third-party.py x86_64-unknown-linux-gnu "$name/THIRD-PARTY.txt"
           tar czf "$name.tar.gz" "$name"
           sh .github/open-window.sh "$name/numa-monitor"

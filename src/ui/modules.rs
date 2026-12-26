@@ -217,14 +217,13 @@ fn stick(ui: &mut Ui, t: &Texts, m: &MemoryModule, colors: &Colors, size: u64, b
 /// backwards.
 fn fingers(ui: &Ui, rect: Rect) {
     let p = Palette::of(ui);
-    let gold = p.node(0);
     let (from, to) = (rect.left() + 10.0, rect.right() - 10.0);
     let notch = rect.left() + rect.width() * 0.53;
     let mut x = from;
     while x < to {
         if (x - notch).abs() > 7.0 {
             let y = rect.bottom() - 7.0..=rect.bottom() - 1.5;
-            ui.painter().vline(x, y, Stroke::new(2.0, gold));
+            ui.painter().vline(x, y, Stroke::new(2.0, p.gold));
         }
         x += 5.0;
     }

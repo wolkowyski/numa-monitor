@@ -2,9 +2,11 @@
 
 use std::collections::VecDeque;
 
-use eframe::egui::{self, pos2, vec2, Align2, Pos2, Rect, Sense, Stroke, Ui};
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, Mesh, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
+};
 
-use super::theme::{Palette, SMALL};
+use super::theme::{mix, Palette, SMALL};
 use super::widgets::{describe_drawing, small, text_at, title};
 use crate::history::{History, Point};
 use crate::i18n::Texts;
@@ -64,15 +66,18 @@ fn clock(secs: f32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-pub fn show(
-    ui: &mut Ui,
-    t: &Texts,
-    topo: &Topology,
-    history: &History,
-    metric: Metric,
-    window: u32,
-    height: f32,
-) {
+/// What a chart shows and how large it is.
+pub struct View {
+    pub metric: Metric,
+    /// Seconds it covers.
+    pub window: u32,
+    pub height: f32,
+    /// How many times it names, besides now.
+    pub times: usize,
+}
+
+pub fn show(ui: &mut Ui, t: &Texts, topo: &Topology, history: &History, view: &View) {
+    let metric = view.metric;
     let name = match metric {
         Metric::Mem => t.chart_mem,
         Metric::Cpu => t.chart_cpu,
@@ -93,12 +98,13 @@ pub fn show(
     }
 
     let (outer, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), view.height), Sense::hover());
     let chart = Chart {
         // Left: the scale. Right: the name and value of each line. Below: the time.
         plot: Rect::from_min_max(outer.min + vec2(44.0, 8.0), outer.max - vec2(118.0, 22.0)),
         p: Palette::of(ui),
-        window: window as f32,
+        window: view.window as f32,
+        times: view.times,
         t,
         history,
         metric,
@@ -119,8 +125,8 @@ pub fn show(
 struct Chart<'a> {
     plot: Rect,
     p: &'a Palette,
-    /// Seconds the chart covers.
     window: f32,
+    times: usize,
     t: &'a Texts,
     history: &'a History,
     metric: Metric,
@@ -140,25 +146,34 @@ impl Chart<'_> {
         format!("{} {id}: {value:.0} %", self.t.label_node)
     }
 
-    /// The background, the scale and the time.
+    /// The background, the scale and the time, on a fine grid.
     fn grid(&self, ui: &Ui) {
         let (plot, p) = (self.plot, self.p);
-        ui.painter().rect_filled(plot, 2.0, p.board);
+        let painter = ui.painter();
+        painter.rect_filled(plot, 2.0, p.panel);
+        let fine = Stroke::new(1.0, mix(p.panel, p.line, 0.45));
+        // Every 10 %, or every 25 % when they would be too close.
+        let rows = if plot.height() < 150.0 { 4 } else { 10 };
+        for i in 1..rows {
+            let y = self.at(0.0, 100.0 * i as f32 / rows as f32).y;
+            painter.hline(plot.x_range(), y, fine);
+        }
+        for i in 1..12 {
+            let x = self.at(self.window * i as f32 / 12.0, 0.0).x;
+            painter.vline(x, plot.y_range(), fine);
+        }
+        let border = Stroke::new(1.0, p.line);
+        painter.rect_stroke(plot, 2.0, border, StrokeKind::Outside);
+
         let write =
             |at: Pos2, align: Align2, label: &str| text_at(ui, at, align, label, SMALL, p.silk_dim);
         for pct in [0.0, 50.0, 100.0] {
-            let y = self.at(0.0, pct).y;
-            ui.painter()
-                .hline(plot.x_range(), y, Stroke::new(1.0, p.line));
-            write(
-                pos2(plot.left() - 8.0, y),
-                Align2::RIGHT_CENTER,
-                &format!("{pct:.0} %"),
-            );
+            let at = pos2(plot.left() - 8.0, self.at(0.0, pct).y);
+            write(at, Align2::RIGHT_CENTER, &format!("{pct:.0} %"));
         }
-        for quarter in 0..=4 {
-            let ago = self.window * quarter as f32 / 4.0;
-            let label = if quarter == 0 {
+        for i in 0..=self.times {
+            let ago = self.window * i as f32 / self.times as f32;
+            let label = if i == 0 {
                 self.t.chart_now.to_string()
             } else {
                 format!("-{}", clock(ago))
@@ -168,21 +183,42 @@ impl Chart<'_> {
         }
     }
 
+    /// Each line, over a light area of its color. All the areas go first, under every line.
     fn lines(&self, ui: &Ui) {
         let clip = ui.painter().with_clip_rect(self.plot.expand(2.0));
         let steps = self.plot.width().max(1.0) as usize;
         let (now, window) = (self.history.last_t(), f64::from(self.window));
+        // With many nodes the areas pile up, so each one is lighter.
+        let tint = (0.3 / self.nodes.len() as f32).min(0.18);
+        let mut over = Vec::new();
         for &id in &self.nodes {
             let color = self.p.node(id);
             for line in lines(self.history.series(id), now, window, steps, self.metric) {
                 let points: Vec<Pos2> = line.iter().map(|&(ago, v)| self.at(ago, v)).collect();
                 if let [one] = points[..] {
-                    clip.circle_filled(one, 2.0, color);
+                    over.push(egui::Shape::circle_filled(one, 2.0, color));
                 } else {
-                    clip.add(egui::Shape::line(points, Stroke::new(2.0, color)));
+                    clip.add(self.area(&points, color.gamma_multiply(tint)));
+                    over.push(egui::Shape::line(points, Stroke::new(1.5, color)));
                 }
             }
         }
+        clip.extend(over);
+    }
+
+    /// What is between a line and the bottom.
+    fn area(&self, line: &[Pos2], color: Color32) -> Mesh {
+        let mut mesh = Mesh::default();
+        for (i, at) in (0u32..).zip(line) {
+            mesh.colored_vertex(*at, color);
+            mesh.colored_vertex(pos2(at.x, self.plot.bottom()), color);
+            if i > 0 {
+                let i = 2 * i;
+                mesh.add_triangle(i - 2, i - 1, i);
+                mesh.add_triangle(i - 1, i, i + 1);
+            }
+        }
+        mesh
     }
 
     /// The name and last value of each line, at its end. They are pushed apart when they would

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, vec2, Rect, Sense, Ui};
 
+use super::icons::skeleton;
 use super::theme::{bold, Palette, TITLE};
 use super::widgets::{describe_drawing, paragraph, small, swatch};
 use crate::i18n::Texts;
@@ -26,6 +27,8 @@ pub fn show(ui: &mut Ui, t: &Texts, topo: &Topology, scanner: &Scanner) {
         None => {
             paragraph(ui, intro);
             small(ui, t.prog_scanning);
+            ui.add_space(8.0);
+            skeleton(ui, 8, 24.0);
         }
         Some(Err(e)) => paragraph(ui, t.prog_error.replace("{err}", &e)),
         Some(Ok(scan)) => {

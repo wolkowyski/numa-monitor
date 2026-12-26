@@ -11,7 +11,8 @@ history of the repository, under `docs/diseno` up to version 1.1.2.
   exception, the RAM modules on Linux, says so and gives the command.
 - **Break on an ordinary PC.** A PC without NUMA, a virtual machine or a container shows one node and explains it.
 - **Weigh on what it measures.** One reading per interval, on its own thread, and no animation that redraws the
-  window by itself.
+  window by itself. What moves is the answer to a click, to the pointer or to the window opening. It takes less than
+  a second, and after that nothing is drawn until the next reading.
 
 ## Where the data comes from
 
@@ -54,6 +55,16 @@ line does not flicker around a limit:
 | The memory-only node is in use | 1 GiB | 0.75 GiB |
 
 "In use" leaves the cache out, because the system frees it by itself.
+
+## What is in sight
+
+- Always: what changes and is worth a look. How busy the threads are, how full the memory is and the chart.
+- With **More info**, or under the pointer: what explains it or is seldom needed. Nothing is only in one place that has
+  to be guessed.
+- The buttons are icons from [Fluent](https://github.com/microsoft/fluentui-system-icons), and each one has its name
+  under the pointer and for screen readers. The tabs keep their text: they are names of places, not actions.
+- The nodes come in the gold and blue of the logo, or in the colors of the Task Manager. In both, the order keeps
+  neighbors apart for color-blind people, and the number of the node is always written.
 
 ## The programs
 
