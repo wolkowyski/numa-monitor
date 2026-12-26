@@ -1,99 +1,184 @@
 <div align="center">
 
+<img src="docs/img/logo.svg" alt="Monitor NUMA" width="140">
+
+# Monitor NUMA
+
+**Mirá qué memoria están usando tus programas, y si es la rápida.**
+
+Con dos módulos de memoria de distinto tamaño, una parte de la RAM es más lenta que el resto.<br>Monitor NUMA muestra las dos partes en vivo, y te dice si la opción de tu BIOS está funcionando.
+
+<a href="https://github.com/wolkowyski/numa-monitor/releases/latest/download/numa-monitor-windows-x64.zip"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/download-windows-dark.svg"><img src="docs/img/es/download-windows-light.svg" alt="Descargar para Windows" height="46"></picture></a>
+<a href="https://github.com/wolkowyski/numa-monitor/releases/latest/download/numa-monitor-linux-x64.tar.gz"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/download-linux-dark.svg"><img src="docs/img/es/download-linux-light.svg" alt="Descargar para Linux" height="46"></picture></a>
+
+<a href="https://github.com/wolkowyski/numa-monitor/releases/latest"><img src="https://img.shields.io/github/v/release/wolkowyski/numa-monitor?style=flat-square&color=2f81f7&label=versi%C3%B3n" alt="versión"></a>
+<a href="https://github.com/wolkowyski/numa-monitor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolkowyski/numa-monitor/ci.yml?branch=main&style=flat-square&label=tests" alt="tests"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-6e7681?style=flat-square" alt="licencia: MIT"></a>
+
+<img src="https://img.shields.io/badge/Rust-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust">
+<img src="https://img.shields.io/badge/egui-4a5568?style=flat-square" alt="egui">
+<img src="https://img.shields.io/badge/OpenGL-5586A4?style=flat-square&logo=opengl&logoColor=white" alt="OpenGL">
+<img src="https://img.shields.io/badge/DirectX%2012-107C10?style=flat-square" alt="DirectX 12">
+<img src="https://img.shields.io/badge/Windows%20API-0078D4?style=flat-square" alt="Windows API">
+<img src="https://img.shields.io/badge/Linux-444444?style=flat-square&logo=linux&logoColor=white" alt="Linux">
+<img src="https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white" alt="GitHub Actions">
+
+[English](README.md) · **Español**
+
+[El problema](#-el-problema) &nbsp;·&nbsp;
+[Qué hace](#-qué-hace) &nbsp;·&nbsp;
+[Instalación](#-instalación) &nbsp;·&nbsp;
+[Funciones](#-funciones) &nbsp;·&nbsp;
+[Cómo funciona](#-cómo-funciona) &nbsp;·&nbsp;
+[Límites](#-límites) &nbsp;·&nbsp;
+[Preguntas](#-preguntas)
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/banner-dark.svg">
-  <img src="docs/img/es/banner-light.svg" alt="Monitor NUMA. La memoria del nodo 0 se llena y después empieza a usarse el nodo 1" width="100%">
-</picture>
-
-**Un programa para Windows y Linux que muestra tus nodos NUMA en vivo, con la RAM, los núcleos y los programas de cada uno. También responde si la opción NUMA de tu BIOS está funcionando.**
-
-<a href="https://github.com/wolkowyski/numa-monitor/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/windows-dark.svg"><img src="docs/img/es/windows-light.svg" alt="Descargar para Windows" height="44"></picture></a>
-<a href="https://github.com/wolkowyski/numa-monitor/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/linux-dark.svg"><img src="docs/img/es/linux-light.svg" alt="Descargar para Linux" height="44"></picture></a>
-
-<a href="https://github.com/wolkowyski/numa-monitor/releases/latest"><img src="https://img.shields.io/github/v/release/wolkowyski/numa-monitor?style=flat-square&labelColor=0F2A21&color=C5930B&label=versi%C3%B3n" alt="versión"></a>
-<a href="https://github.com/wolkowyski/numa-monitor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolkowyski/numa-monitor/ci.yml?branch=main&style=flat-square&labelColor=0F2A21&label=tests" alt="tests"></a>
-<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.95%2B-345E4E?style=flat-square&labelColor=0F2A21&logo=rust&logoColor=ECF1E8" alt="Rust 1.95+"></a>
-<a href="https://github.com/emilk/egui"><img src="https://img.shields.io/badge/egui-0.38-345E4E?style=flat-square&labelColor=0F2A21" alt="egui 0.38"></a>
-<img src="https://img.shields.io/badge/Windows_%7C_Linux-x64-345E4E?style=flat-square&labelColor=0F2A21" alt="Windows | Linux, x64">
-<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-345E4E?style=flat-square&labelColor=0F2A21" alt="MIT"></a>
-
-[English](README.md) | **Español**
-
-[Qué es un nodo](#de-dos-módulos-a-dos-nodos) &nbsp;|&nbsp; [Qué muestra](#qué-muestra) &nbsp;|&nbsp; [Instalar](#instalar) &nbsp;|&nbsp; [Terminal](#en-la-terminal) &nbsp;|&nbsp; [Cómo funciona](#cómo-funciona) &nbsp;|&nbsp; [Límites](#límites)
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/img/es/run-dark-still.webp">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/es/run-light-still.webp">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/run-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/img/es/run-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/run-dark.webp">
-  <img src="docs/img/es/run-light.webp" alt="La ventana de Monitor NUMA. Se abre un juego, los 32 chips del nodo 0 se llenan y parte de la memoria pasa al nodo 1. El mensaje debajo del veredicto se pone naranja" width="100%">
+  <img src="docs/img/es/run-light.webp" alt="Se abre un juego, la memoria rápida se llena y parte del juego va a la lenta" width="100%">
 </picture>
 
-<sub>El programa real en su modo demo (<code>--demo</code>), que simula una PC con 32 + 16 GB. Se abre un juego y no entra en el nodo 0. No está acelerado.</sub>
+<sub>Se abre un juego y no entra en la memoria rápida.</sub>
 
 </div>
 
-| <img src="docs/img/icons/verdict.svg" width="40" alt=""><br>¿Funciona? | <img src="docs/img/icons/programs.svg" width="40" alt=""><br>¿Quién la usa? | <img src="docs/img/icons/lock.svg" width="40" alt=""><br>Abrir y listo |
-|---|---|---|
-| Dice en una frase si NUMA está activo y de qué tipo es. También muestra los nodos sin núcleos. | De cada nodo: cuánto está en uso, qué programas hay y hasta dónde llegó mientras jugabas. | Un archivo, sin instalar nada ni pedir permisos. Solo lee: no cambia nada en tu PC. |
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/problem-dark.svg"><img src="docs/img/icons/problem-light.svg" alt="" width="26" align="absmiddle"></picture> El problema
 
-Lo hice por mi propia PC: un Ryzen 5 7600 con un módulo de 16 GB y otro de 32. La BIOS tiene una opción para eso, "Mixed DIMM config extended NUMA domain", y no tenía forma de ver si hacía algo: el Administrador de tareas y Coreinfo no muestran los nodos sin núcleos, que es justo el que crea.
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/bars-dark.svg"><img src="docs/img/icons/bars-light.svg" alt="" width="36" align="absmiddle"></picture><br>Un tercio de la RAM es más lento | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/questions-dark.svg"><img src="docs/img/icons/questions-light.svg" alt="" width="36" align="absmiddle"></picture><br>El sistema no lo muestra | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/chip-dark.svg"><img src="docs/img/icons/chip-light.svg" alt="" width="36" align="absmiddle"></picture><br>La BIOS tiene una opción, ¿pero funciona? |
+|:---:|:---:|:---:|
+| Con 16 + 32 GB, 32 GB trabajan en doble canal. Los otros 16 GB usan un solo canal. | El Administrador de tareas y Coreinfo no muestran los nodos sin núcleos, y la parte lenta es uno de esos. | Se llama <i>Mixed DIMM config extended NUMA domain</i>, y nada te dice si hizo algo. |
 
-## De dos módulos a dos nodos
+Lo hice por mi propia PC: un Ryzen 5 7600 con un módulo de 16 GB y otro de 32. La BIOS tenía una opción para eso, y yo no tenía forma de ver si hacía algo.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/chip-dark.svg"><img src="docs/img/icons/chip-light.svg" alt="" width="26" align="absmiddle"></picture> Qué hace
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/sticks-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/img/es/sticks-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/sticks-dark.svg">
-  <img src="docs/img/es/sticks-light.svg" alt="Un módulo de 16 GB en el canal A y otro de 32 en el canal B. Los 16 GB de A y 16 GB de B forman el nodo 0, en doble canal y con todos los núcleos. Los otros 16 GB de B forman el nodo 1, en un solo canal y sin núcleos" width="100%">
+  <img src="docs/img/es/sticks-light.svg" alt="16 GB de cada módulo trabajan juntos y son la parte rápida. Los otros 16 GB son la lenta" width="100%">
 </picture>
 
 Un **nodo NUMA** es un grupo de memoria con su propia velocidad y, por lo general, sus propios núcleos. En un servidor, cada procesador es uno. En una PC con dos módulos distintos, el segundo nodo sale de lo que no se puede emparejar:
 
 - **El nodo 0** junta los 16 GB del módulo chico con otros 16 GB del grande. Los dos canales trabajan a la vez, y acá están todos los núcleos.
-- **El nodo 1** es la otra mitad del módulo grande. No tiene núcleos porque hay un solo procesador y ya está en el nodo 0. Los núcleos pueden usar esta memoria igual, pero por un solo canal.
+- **El nodo 1** es la otra mitad del módulo grande. Los núcleos lo pueden usar igual, pero por un solo canal, así que sirve para lo que no entra en el nodo 0. A un juego le conviene el rápido.
 
-El nodo 1 es más lento porque usa un solo canal. No está más lejos: la otra mitad del mismo módulo está en el nodo 0. Sirve para lo que no entra en el nodo 0; a un juego le conviene el rápido.
+Monitor NUMA dice en una frase si eso es lo que ve tu sistema. Después muestra cuánto de cada nodo está en uso, qué programas lo usan y hasta dónde llegó mientras jugabas. Solo lee: no cambia nada en tu PC y no necesita permisos de administrador.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/option-dark.svg">
-  <img src="docs/img/es/option-light.svg" alt="Sin la opción, el sistema ve 48 GB que parecen iguales y puede usar primero la parte lenta. Con ella, ve dos nodos y llena primero el rápido" width="100%">
-</picture>
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/install-dark.svg"><img src="docs/img/icons/install-light.svg" alt="" width="26" align="absmiddle"></picture> Instalación
 
-La opción no activa el doble canal: los módulos ya trabajan así. Lo que hace es avisarle al sistema dónde termina la parte rápida. El manual de ASRock [lo dice así](https://download.asrock.com/Manual/AM5D4ID2.pdf): un dominio que contiene "only non-interleaving memory region but no processor" (solo la región de memoria sin intercalar, sin procesador).
+<details open>
+<summary><b>Windows 10 y 11</b></summary>
 
-Dónde encontrarla, y sus equivalentes en Threadripper, EPYC y Xeon: [guía de BIOS](docs/bios-guide.es.md).
+Bajá [numa-monitor-windows-x64.zip](https://github.com/wolkowyski/numa-monitor/releases/latest/download/numa-monitor-windows-x64.zip), descomprimilo y abrí `numa-monitor.exe`. No hay instalador.
 
-## Qué muestra
+No está firmado, así que la primera vez Windows puede mostrar un aviso: elegí *Más información → Ejecutar de todas formas*. La suma SHA-256 de cada archivo está en [Releases](https://github.com/wolkowyski/numa-monitor/releases/latest).
 
-| | |
-|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/programs-dark.webp"><img src="docs/img/es/programs-light.webp" alt="La pestaña Programas: un juego tiene 12,6 GiB en el nodo 0 y 3,1 GiB en el nodo 1" width="100%"></picture><br><img src="docs/img/icons/programs.svg" width="24" alt=""> **Programas.** Cuánta memoria tiene cada uno en cada nodo. Si un juego termina en el lento, acá ves cuánto y qué cerrar. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/modules-dark.webp"><img src="docs/img/es/modules-light.webp" alt="La pestaña Módulos: los dos módulos en sus slots, con la parte en doble canal en dorado y la parte en un solo canal en azul" width="100%"></picture><br><img src="docs/img/icons/modules.svg" width="24" alt=""> **Módulos.** Qué hay en cada slot y qué parte de cada módulo corre en doble canal, con su marca, tipo y velocidad. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/history-dark.webp"><img src="docs/img/es/history-light.webp" alt="La pestaña Historial: RAM y CPU de cada nodo a lo largo del tiempo" width="100%"></picture><br><img src="docs/img/icons/history.svg" width="24" alt=""> **Historial.** RAM y CPU de cada nodo en los últimos 2 minutos, 10 minutos o la última hora. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/server-dark.webp"><img src="docs/img/es/server-light.webp" alt="Un servidor con cuatro nodos, cada uno con 16 hilos y 64 GiB" width="100%"></picture><br><img src="docs/img/icons/nodes.svg" width="24" alt=""> **Servidores.** Varios nodos con núcleos y memoria: varios sockets, Threadripper y EPYC con NPS, Intel con SNC. |
-
-<div align="center">
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/img/es/mini-dark-still.webp">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/es/mini-light-still.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/mini-dark.webp">
-  <img src="docs/img/es/mini-light.webp" alt="La vista mini: los dos nodos en una ventana chica mientras un juego llena la memoria" width="380">
-</picture>
-
-</div>
-
-<img src="docs/img/icons/mini.svg" width="24" alt=""> **Vista mini.** Solo los nodos, en una ventana chica que queda encima de las demás. Para el segundo monitor mientras jugás.
-
-<img src="docs/img/icons/record.svg" width="24" alt=""> **Grabar CSV** guarda una fila por nodo y por medición, para comparar el mismo juego con la opción activada y desactivada. <img src="docs/img/icons/report.svg" width="24" alt=""> **Copiar reporte** deja un resumen listo para pegar en un foro.
-
-### El mensaje cambia con lo que está pasando
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/story-dark.svg">
-  <img src="docs/img/es/story-light.svg" alt="Un minuto del modo demo. El nodo 0 pasa de 52 a 94 % y 3,8 GiB terminan en el nodo 1. El mensaje pasa de todo entra a el nodo 0 está casi lleno, y vuelve" width="100%">
-</picture>
-
-La línea debajo del veredicto dice qué significan los números en ese momento. Cada aviso empieza en un valor y termina en otro más bajo, así no aparece y desaparece cuando la memoria ronda el límite. El gráfico es una grabación de la demo hecha con el botón de CSV del programa.
+</details>
 
 <details>
-<summary><b>Qué significa cada veredicto</b></summary>
+<summary><b>Linux</b></summary>
+
+```bash
+curl -LO https://github.com/wolkowyski/numa-monitor/releases/latest/download/numa-monitor-linux-x64.tar.gz
+tar xzf numa-monitor-linux-x64.tar.gz
+./numa-monitor-linux-x64/numa-monitor
+```
+
+Funciona en Wayland y en X11, en distribuciones con glibc 2.35 o más nueva. Necesita OpenGL y `libxkbcommon`, que están en cualquier escritorio.
+
+</details>
+
+> [!TIP]
+> ¿No tenés una PC así? `numa-monitor --demo` la simula.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="26" align="absmiddle"></picture> Funciones
+
+### ¿Qué programa está en la memoria lenta?
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/programs-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/img/es/programs-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/programs-dark.webp">
+  <img src="docs/img/es/programs-light.webp" alt="La pestaña Programas: un juego tiene 12,6 GiB en el nodo 0 y 3,1 GiB en el nodo 1" width="100%">
+</picture>
+
+Cada programa aparece con lo que tiene en cada nodo. Si tu juego terminó en la parte lenta, acá ves cuánto, y qué otros programas están ocupando la rápida. Cuenta la memoria que es solo de cada programa, así que la suma da menos que el total en uso.
+
+### ¿Qué parte de cada módulo es la rápida?
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/modules-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/img/es/modules-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/modules-dark.webp">
+  <img src="docs/img/es/modules-light.webp" alt="La pestaña Módulos: los dos módulos en sus slots, con la parte rápida en dorado y la lenta en azul" width="100%">
+</picture>
+
+Lee lo que el firmware dice de cada slot: marca, tipo, velocidad y canal. La parte dorada trabaja en doble canal y la azul no. Si el reparto no coincide con lo que ve el sistema, muestra los módulos y no afirma nada más.
+
+### ¿Qué pasó mientras jugaba?
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/history-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/img/es/history-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/history-dark.webp">
+  <img src="docs/img/es/history-light.webp" alt="La pestaña Historial: RAM y CPU de cada nodo a lo largo del tiempo" width="100%">
+</picture>
+
+RAM y CPU de cada nodo en los últimos 2 minutos, 10 minutos o la última hora. El valor más alto de cada nodo queda guardado con su hora, así podés cerrar el juego y mirarlo después. **Grabar CSV** guarda cada lectura, para comparar el mismo juego con la opción activada y desactivada.
+
+### Y además
+
+<table><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/window-dark.svg"><img src="docs/img/icons/window-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Vista mini</b></td><td>Solo los nodos, en una ventana chica que queda encima. Para el segundo monitor mientras jugás.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/report-dark.svg"><img src="docs/img/icons/report-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Copiar reporte</b></td><td>Un resumen listo para pegar en un foro.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/server-dark.svg"><img src="docs/img/icons/server-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Servidores</b></td><td>Varios nodos con núcleos: varios sockets, Threadripper y EPYC con NPS, Intel con SNC.</td></tr></table>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/how-dark.svg"><img src="docs/img/icons/how-light.svg" alt="" width="26" align="absmiddle"></picture> Cómo funciona
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/option-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/img/es/option-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/option-dark.svg">
+  <img src="docs/img/es/option-light.svg" alt="Sin la opción el sistema puede usar primero la parte lenta. Con ella, llena primero la rápida" width="100%">
+</picture>
+
+La opción no activa el doble canal, porque los módulos ya trabajan así. Le dice al sistema dónde termina la parte rápida, para que la llene primero. La [guía de BIOS](docs/bios-guide.es.md) dice dónde encontrarla, y sus equivalentes en Threadripper, EPYC y Xeon.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/flow-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/img/es/flow-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/flow-dark.svg">
+  <img src="docs/img/es/flow-light.svg" alt="Windows, Linux o la demo alimentan un proveedor, y un hilo lo mide para la ventana" width="100%">
+</picture>
+
+Un hilo lee el sistema y le deja cada medición a la ventana, que nunca lo espera. Averiguar dónde está la memoria de cada programa tarda más, unos 0,2 segundos para cien procesos, así que eso va aparte y solo mientras mirás su pestaña.
+
+Los motivos de cada decisión están en las [notas de diseño](docs/design.md), en inglés.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/terminal-dark.svg"><img src="docs/img/icons/terminal-light.svg" alt="" width="26" align="absmiddle"></picture> Línea de comandos
+
+Para servidores sin escritorio, o para pedir ayuda en un foro.
+
+```bash
+numa-monitor --report          # nodos, módulos y veredicto, en texto
+numa-monitor --programs        # memoria de cada programa en cada nodo
+numa-monitor --report --json   # cualquiera de los dos, en JSON
+numa-monitor --help            # todas las opciones
+```
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/limits-dark.svg"><img src="docs/img/icons/limits-light.svg" alt="" width="26" align="absmiddle"></picture> Límites
+
+- Se probó en una sola PC real: Ryzen 5 7600, 32 + 16 GB, Windows 11. En Linux, en un contenedor con una pantalla virtual, y con cada cambio en Ubuntu 22.04. Los servidores, solo con datos simulados. La [lista de lo que se probó](docs/testing.md) tiene el detalle, en inglés.
+- Separa los canales solo en placas AMD. En las otras ves los módulos, sin el reparto.
+- Sin permisos de administrador no puede leer los programas del sistema ni los de otro usuario. La pestaña dice cuántos quedaron afuera.
+- En Linux, los módulos necesitan root: `sudo ./numa-monitor --report`.
+- No mueve programas de un nodo a otro ni mide la velocidad de la memoria.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/questions-dark.svg"><img src="docs/img/icons/questions-light.svg" alt="" width="26" align="absmiddle"></picture> Preguntas
+
+<details>
+<summary><b>¿Qué significa cada veredicto?</b></summary>
 
 | Veredicto | Qué pasa |
 |---|---|
@@ -105,94 +190,27 @@ La línea debajo del veredicto dice qué significan los números en ese momento.
 </details>
 
 <details>
-<summary><b>Qué significa cada número</b></summary>
+<summary><b>¿Es normal que la parte lenta esté llena de caché?</b></summary>
 
-- **En uso:** memoria ocupada por los programas y por el sistema.
-- **Caché:** archivos que el sistema guarda en la RAM para abrirlos más rápido. La libera solo, así que cuenta como disponible. En Windows es la lista *standby*. Es normal que el nodo 1 esté lleno de caché: si no, esa memoria no estaría haciendo nada.
-- **Pico:** lo máximo que un nodo tuvo en uso desde que abriste el programa, y a qué hora.
-- **Programas:** memoria privada. Lo que comparten varios programas no se cuenta, así que suma menos que "en uso".
-- **Distancias (Linux):** 10 es la memoria del propio nodo. Cuanto más alto el número, más se tarda.
+Sí. La caché son archivos que el sistema deja a mano, y los libera solo cuando un programa necesita la memoria.
 
 </details>
 
-## Instalar
+<details>
+<summary><b>¿El nodo 1 está más lejos de los núcleos?</b></summary>
 
-Bajá la última versión desde [Releases](https://github.com/wolkowyski/numa-monitor/releases/latest). Ahí está la suma SHA-256 de cada archivo.
+No. La otra mitad del mismo módulo está en el nodo 0. Es más lento porque usa un solo canal.
 
-**Windows 10 y 11 (x64).** Descomprimí `numa-monitor-vX.Y.Z-windows-x64.zip` y abrí `numa-monitor.exe`. No está firmado, así que la primera vez SmartScreen puede mostrar un aviso: *Más información → Ejecutar de todas formas*.
-
-**Linux (x64).**
-
-```bash
-tar xzf numa-monitor-v*-linux-x64.tar.gz
-cd numa-monitor-v*-linux-x64
-./numa-monitor
-```
-
-Necesita OpenGL y `libxkbcommon`, que están en cualquier distribución de escritorio. Funciona en Wayland y en X11.
-
-Para probarlo sin tener una PC como la mía, `numa-monitor --demo` simula una.
+</details>
 
 <details>
 <summary><b>La ventana no abre</b></summary>
 
-Dibuja con OpenGL. En una máquina virtual o por escritorio remoto puede no haber: en Windows el programa vuelve a abrirse solo con DirectX 12 (`--renderer=wgpu`). Si igual no abre, `numa-monitor --report` no necesita ventana.
+Dibuja con OpenGL. En una máquina virtual o por escritorio remoto, en Windows vuelve a abrirse solo con DirectX 12. Si igual no abre, `numa-monitor --report` funciona sin ventana.
 
 </details>
 
-## En la terminal
-
-```bash
-numa-monitor --report          # nodos, módulos y veredicto, en texto
-numa-monitor --programs        # memoria de cada programa en cada nodo
-numa-monitor --report --json   # cualquiera de los dos, en JSON
-numa-monitor --demo=server     # datos simulados: mixed, single o server
-numa-monitor --help
-```
-
-`--report` sirve para servidores sin escritorio y para pedir ayuda en un foro. PowerShell no espera a un programa con ventana, así que el texto sale después del prompt; `numa-monitor --report | Out-Host` lo arregla.
-
-En la ventana, `Ctrl+1` a `Ctrl+5` cambian de pestaña.
-
-## Cómo funciona
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/flow-dark.svg">
-  <img src="docs/img/es/flow-light.svg" alt="Windows, Linux o la demo alimentan un proveedor. Un hilo lo mide y deja la última medición y el historial para la ventana. El veredicto sale de funciones puras. La lectura de programas va aparte" width="100%">
-</picture>
-
-- **Nodos sin núcleos.** Las funciones de Windows sobre procesadores no los mencionan. El programa recorre todos los números de nodo y se queda con los que tienen núcleos *o* memoria.
-- **Programas.** En Windows pregunta dónde está cada página de memoria; en Linux lee `/proc/<pid>/numa_maps`. Cien procesos tardan 0,2 s, así que solo lo hace mientras mirás esa pestaña.
-- **Módulos.** Decodifica por su cuenta la tabla SMBIOS del firmware. Nunca lee números de serie.
-- **No adivina.** El reparto entre doble canal y un solo canal solo se afirma si coincide con los nodos que ve el sistema. Si no, muestra los módulos y no dice más.
-
-Los motivos de cada decisión están en las [notas de diseño](docs/design.md) (en inglés).
-
-<details>
-<summary><b>Qué cambió de la 1.1 a la 2.0, medido</b></summary>
-
-| | 1.1.2 | 2.0.0 |
-|---|---|---|
-| Desde que se abre hasta que aparece la ventana | 289 ms | 172 ms |
-| Tamaño del `.exe` | 8,7 MB | 7,6 MB |
-| Memoria con la ventana abierta | 70 MB | 77 MB |
-| Procesador con la ventana abierta | 14 millones de ciclos/s | 14 millones de ciclos/s |
-
-Mediana de tres corridas con datos reales en la PC de referencia (Ryzen 5 7600, Windows 11, NVIDIA, una medición por segundo). Catorce millones de ciclos son cerca del 0,3 % de uno de sus núcleos. La mayor parte de la memoria es del driver de OpenGL.
-
-</details>
-
-## Límites
-
-- **Probado en una sola PC real:** Ryzen 5 7600, 32 + 16 GB, Windows 11. En Linux, la 2.0 se probó en un contenedor con una pantalla virtual. Los servidores con varios nodos solo se probaron con la demo y con copias de su `/sys`. La lista está en [`docs/testing.md`](docs/testing.md) (en inglés).
-- **Canales solo en placas AMD.** Las otras los nombran de formas que no pude confirmar: ahí se ven los módulos, pero no el reparto.
-- **Los programas del sistema o de otro usuario** no se pueden leer sin permisos de administrador. La pestaña dice cuántos quedaron afuera.
-- **En Linux** los módulos necesitan root (`sudo ./numa-monitor --report`). En Windows no hay distancias entre nodos.
-- No mueve programas de un nodo a otro ni mide la velocidad de la memoria.
-
-## Desarrollo
-
-Hace falta [Rust](https://rustup.rs) estable.
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/dev-dark.svg"><img src="docs/img/icons/dev-light.svg" alt="" width="26" align="absmiddle"></picture> Contribuir
 
 ```bash
 git clone https://github.com/wolkowyski/numa-monitor
@@ -201,17 +219,14 @@ cargo run -- --demo
 cargo test
 ```
 
-En Debian y Ubuntu también hacen falta `libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev`.
+Hace falta [Rust](https://rustup.rs) estable y, en Debian o Ubuntu, `libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libfontconfig1-dev`. Los tests dibujan cada pestaña sin ventana, y cada cambio abre la real en Windows y en Linux.
 
-```
-src/provider/    de dónde salen los datos: Windows, Linux y la demo
-src/             veredicto, canales, diagnóstico, historial, CSV y reportes, sin ventana
-src/ui/          la ventana
-tests/           los dos proveedores, con copias de /sys y con la máquina real
-```
+Lo que más ayuda es un reporte de otra placa. Si la tuya se lee mal, [abrí un issue](https://github.com/wolkowyski/numa-monitor/issues) con el texto de `--report`.
 
-Los tests también dibujan cada pestaña sin ventana, y la CI abre la real en los dos sistemas.
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/license-dark.svg"><img src="docs/img/icons/license-light.svg" alt="" width="26" align="absmiddle"></picture> Licencia
 
-## Licencia
+[MIT](LICENSE) © Braian Leonel Wolkowyski
 
-[MIT](LICENSE) © 2026 Braian Leonel Wolkowyski. La tipografía es [B612](https://github.com/polarsys/b612), con la [SIL Open Font License](assets/fonts/OFL.txt).
+La tipografía es [B612](https://github.com/polarsys/b612), con la [SIL Open Font License](assets/fonts/OFL.txt). Las licencias de las bibliotecas de Rust vienen en la descarga, en `THIRD-PARTY.txt`.
+
+<sub>Las imágenes muestran el programa real en su modo demo, que simula una PC con 32 + 16 GB, a su velocidad real.</sub>
