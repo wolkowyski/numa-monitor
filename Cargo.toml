@@ -1,6 +1,6 @@
 [package]
 name = "numa-monitor"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 rust-version = "1.95"
 description = "Live NUMA nodes, with the RAM, CPU and programs of each one, for Windows and Linux"
@@ -51,6 +51,10 @@ windows = { version = "0.101.0", features = [
 
 [dev-dependencies]
 tempfile = "3"
+
+# A function over the limit of clippy.toml is split, or says why it reads better whole.
+[lints.clippy]
+too_many_lines = "warn"
 
 [profile.release]
 opt-level = "s"

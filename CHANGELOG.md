@@ -3,6 +3,19 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-25
+
+### Added
+
+- The download includes `THIRD-PARTY.txt`, with the licenses of the Rust libraries that go inside the program.
+
+### Changed
+
+- The files to download no longer have the version in their name, so a link to the last one never changes:
+  `numa-monitor-windows-x64.zip` and `numa-monitor-linux-x64.tar.gz`.
+- Inside, the chart is drawn in steps instead of one long function, and the checks stop a function of more than 80
+  lines.
+
 ## [2.0.0] - 2026-12-25
 
 ### Added
