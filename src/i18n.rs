@@ -210,6 +210,8 @@ Options:
     from_system: "Del sistema", "System";
     theme_dark: "Oscuro", "Dark";
     theme_light: "Claro", "Light";
+    node_colors: "Colores de los nodos", "Node colors";
+    colors_original: "Originales", "Original";
     csv_folder: "Carpeta de los CSV", "CSV folder";
     about: "Hecho por Braian Wolkowyski, licencia MIT", "Made by Braian Wolkowyski, MIT license";
     project_page: "Página del proyecto", "Project page";

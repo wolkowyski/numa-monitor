@@ -22,6 +22,15 @@ pub enum NodesView {
     Cards,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NodeColors {
+    /// Gold and blue, as in the logo.
+    #[default]
+    Original,
+    /// The ones of the Task Manager.
+    Windows,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -31,6 +40,7 @@ pub struct Settings {
     /// The theme, as version 1 saved it. Only read, never written.
     #[serde(skip_serializing, deserialize_with = "present")]
     pub dark: Option<bool>,
+    pub node_colors: NodeColors,
     pub nodes_view: NodesView,
     /// Everything there is to say about each node, always in sight.
     pub details: bool,
@@ -52,6 +62,7 @@ impl Default for Settings {
             lang: None,
             theme: ThemePreference::System,
             dark: None,
+            node_colors: NodeColors::default(),
             nodes_view: NodesView::default(),
             details: false,
             zoom: 1.0,

@@ -63,8 +63,8 @@ line does not flicker around a limit:
   to be guessed.
 - The buttons are icons from [Fluent](https://github.com/microsoft/fluentui-system-icons), and each one has its name
   under the pointer and for screen readers. The tabs keep their text: they are names of places, not actions.
-- The colors of the nodes are the ones of the Task Manager. The order keeps neighbors apart for color-blind people, and
-  the number of the node is always written.
+- The nodes come in the gold and blue of the logo, or in the colors of the Task Manager. In both, the order keeps
+  neighbors apart for color-blind people, and the number of the node is always written.
 
 ## The programs
 

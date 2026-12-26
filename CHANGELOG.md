@@ -17,6 +17,7 @@ Version 2.0 left behind some details of the old window. They are back, inside th
 - **More info:** what is available, the cache, the free memory, the peak and the threads of each node (`0-11`), a
   click away. Closed, only what changes is in sight, and pointing at the memory shows the same. On Linux there is also
   the modified memory. The app remembers how you leave it.
+- **Node colors**, in Settings: the original ones, or the light blue, pink, green and purple of the Task Manager.
 - A question mark next to a memory-only node explains when programs use it.
 - A window of 5 minutes in the history, and with *More info*, how long ago the last reading was.
 
@@ -24,8 +25,7 @@ Version 2.0 left behind some details of the old window. They are back, inside th
 
 - **The buttons are icons**, the ones of Windows. The name of each one is under the pointer, and screen readers say it.
 - **The dark theme is gray with light blue**, like the apps of Windows, instead of green. The light one stays the same.
-- **The nodes have the colors of the Task Manager**, in both themes: light blue, pink, green and purple. The charts have a
-  grid and an area under each line, as there.
+- The charts have a finer grid and an area under each line.
 - How full each node is goes first and large, and what was written twice is written once.
 - What you press answers: the choice slides between the board and the cards, the details open, and a tick draws itself
   when the report is copied. The nodes fill up as the window opens. Once it is done nothing moves, so it uses the same

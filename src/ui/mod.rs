@@ -34,9 +34,9 @@ use board::Board;
 use cards::Cards;
 use chart::Metric;
 use icons::{SIDE, SMALL_SIDE};
-use settings::{NodesView, Settings, HISTORY_WINDOWS, INTERVALS_MS};
+use settings::{NodeColors, NodesView, Settings, HISTORY_WINDOWS, INTERVALS_MS};
 use theme::{bold, Palette, BODY, HEADING, TITLE};
-use widgets::{led, paragraph, small, text_width};
+use widgets::{led, paragraph, small, swatch, text_width};
 
 const SETTINGS_KEY: &str = "settings";
 const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
@@ -269,6 +269,7 @@ impl App {
         let t = texts(self.lang());
         self.update_zoom(&ctx);
         self.update_window(&ctx, t);
+        theme::set_node_colors(&ctx, self.settings.node_colors);
 
         let state = self.sampler.state();
         let (Some(topo), Some(sample)) = (&state.topology, &state.latest) else {
@@ -775,6 +776,9 @@ impl App {
                             }
                         });
                         ui.end_row();
+                        ui.label(t.node_colors);
+                        node_colors(ui, t, &mut s.node_colors);
+                        ui.end_row();
                         let label = ui.label(t.csv_folder);
                         let mut dir = s.csv_dir.display().to_string();
                         let edit = egui::TextEdit::singleline(&mut dir).desired_width(320.0);
@@ -813,6 +817,26 @@ fn nodes_bar(ui: &mut egui::Ui, t: &Texts, settings: &mut Settings, board: &Boar
                 NodesView::Cards => board::heat_legend(ui, t),
             });
         });
+    });
+}
+
+/// Each choice with a sample of its colors.
+fn node_colors(ui: &mut egui::Ui, t: &Texts, value: &mut NodeColors) {
+    ui.horizontal(|ui| {
+        for (colors, name) in [
+            (NodeColors::Original, t.colors_original),
+            (NodeColors::Windows, "Windows"),
+        ] {
+            ui.selectable_value(value, colors, name);
+            let palette = Palette::with(ui.visuals().dark_mode, colors);
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for id in 0..4 {
+                    swatch(ui, palette.node(id));
+                }
+            });
+            ui.add_space(8.0);
+        }
     });
 }
 

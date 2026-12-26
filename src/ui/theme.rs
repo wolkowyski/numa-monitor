@@ -6,6 +6,7 @@ use eframe::egui::{
     Theme,
 };
 
+use super::settings::NodeColors;
 use crate::verdict::Level;
 
 /// Text on top of the heat, but for its gray.
@@ -37,9 +38,8 @@ pub struct Palette {
     pub gold: Color32,
 }
 
-// The node colors are the ones of the Task Manager: processor, network, disk, graphics card
-// and memory. They keep apart for color-blind people too, next to each other and against the
-// board, and for that the purple is a bit darker here. With more than eight nodes they start over, so the number is always written.
+// The node colors keep apart for color-blind people too, next to each other and against
+// the board. With more than eight nodes they start over, so the number is always written.
 // So do the steps of the heat, because each one is also lighter or darker than the others.
 const DARK: Palette = Palette {
     ground: Color32::from_rgb(0x20, 0x20, 0x20),
@@ -61,14 +61,14 @@ const DARK: Palette = Palette {
         Color32::from_rgb(0xF0, 0x60, 0x4A),
     ],
     nodes: [
-        Color32::from_rgb(0x39, 0xB8, 0xE3),
-        Color32::from_rgb(0xF5, 0x62, 0x8E),
-        Color32::from_rgb(0x84, 0xC7, 0x18),
-        Color32::from_rgb(0xC4, 0x55, 0xD6),
-        Color32::from_rgb(0xE8, 0x91, 0x2D),
-        Color32::from_rgb(0x5C, 0x9E, 0xFA),
-        Color32::from_rgb(0xD9, 0xB3, 0x2B),
-        Color32::from_rgb(0x8E, 0x7B, 0xF0),
+        Color32::from_rgb(0xC5, 0x93, 0x0B),
+        Color32::from_rgb(0x3C, 0x9B, 0xD6),
+        Color32::from_rgb(0xE2, 0x67, 0x3F),
+        Color32::from_rgb(0xB7, 0x68, 0xCB),
+        Color32::from_rgb(0x7F, 0x9F, 0x1F),
+        Color32::from_rgb(0x74, 0x80, 0xE6),
+        Color32::from_rgb(0xD9, 0x56, 0x73),
+        Color32::from_rgb(0x2B, 0xB0, 0xB4),
     ],
     gold: Color32::from_rgb(0xC5, 0x93, 0x0B),
 };
@@ -93,6 +93,36 @@ const LIGHT: Palette = Palette {
         Color32::from_rgb(0xDC, 0x3C, 0x30),
     ],
     nodes: [
+        Color32::from_rgb(0x96, 0x68, 0x00),
+        Color32::from_rgb(0x1F, 0x7F, 0xB8),
+        Color32::from_rgb(0xBF, 0x4B, 0x24),
+        Color32::from_rgb(0x9A, 0x4F, 0xB0),
+        Color32::from_rgb(0x5E, 0x7A, 0x12),
+        Color32::from_rgb(0x4F, 0x5F, 0xD0),
+        Color32::from_rgb(0xB0, 0x33, 0x58),
+        Color32::from_rgb(0x00, 0x8A, 0xA0),
+    ],
+    gold: Color32::from_rgb(0x96, 0x68, 0x00),
+};
+
+// The same with the colors of the Task Manager for the nodes: processor, network, disk and
+// graphics card. The purple is a bit darker here, to keep apart from the light blue.
+const DARK_WINDOWS: Palette = Palette {
+    nodes: [
+        Color32::from_rgb(0x39, 0xB8, 0xE3),
+        Color32::from_rgb(0xF5, 0x62, 0x8E),
+        Color32::from_rgb(0x84, 0xC7, 0x18),
+        Color32::from_rgb(0xC4, 0x55, 0xD6),
+        Color32::from_rgb(0xE8, 0x91, 0x2D),
+        Color32::from_rgb(0x5C, 0x9E, 0xFA),
+        Color32::from_rgb(0xD9, 0xB3, 0x2B),
+        Color32::from_rgb(0x8E, 0x7B, 0xF0),
+    ],
+    ..DARK
+};
+
+const LIGHT_WINDOWS: Palette = Palette {
+    nodes: [
         Color32::from_rgb(0x0A, 0x86, 0xB4),
         Color32::from_rgb(0xC4, 0x2A, 0x64),
         Color32::from_rgb(0x5B, 0x8F, 0x0A),
@@ -102,15 +132,21 @@ const LIGHT: Palette = Palette {
         Color32::from_rgb(0x8A, 0x72, 0x00),
         Color32::from_rgb(0x6A, 0x55, 0xD0),
     ],
-    gold: Color32::from_rgb(0x96, 0x68, 0x00),
+    ..LIGHT
 };
 
 impl Palette {
     pub fn of(ui: &egui::Ui) -> &'static Self {
-        if ui.visuals().dark_mode {
-            &DARK
-        } else {
-            &LIGHT
+        let colors = ui.data(|d| d.get_temp(egui::Id::NULL)).unwrap_or_default();
+        Self::with(ui.visuals().dark_mode, colors)
+    }
+
+    pub fn with(dark: bool, colors: NodeColors) -> &'static Self {
+        match (dark, colors) {
+            (true, NodeColors::Original) => &DARK,
+            (true, NodeColors::Windows) => &DARK_WINDOWS,
+            (false, NodeColors::Original) => &LIGHT,
+            (false, NodeColors::Windows) => &LIGHT_WINDOWS,
         }
     }
 
@@ -168,6 +204,11 @@ pub fn bold(size: f32) -> FontId {
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
+}
+
+/// From then on, `Palette::of` has these colors for the nodes.
+pub fn set_node_colors(ctx: &egui::Context, colors: NodeColors) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, colors));
 }
 
 /// Fonts and styles for both themes. Called once, when the window opens.
@@ -306,8 +347,8 @@ mod tests {
     }
 
     #[test]
-    fn text_and_marks_stand_out_in_both_themes() {
-        for p in [&DARK, &LIGHT] {
+    fn text_and_marks_stand_out_in_every_theme() {
+        for p in [&DARK, &DARK_WINDOWS, &LIGHT, &LIGHT_WINDOWS] {
             for behind in [p.ground, p.panel, p.board] {
                 for text in [p.silk, p.silk_dim, p.warn, p.accent] {
                     assert!(contrast(text, behind) >= 4.5, "{text:?} on {behind:?}");
@@ -337,6 +378,23 @@ mod tests {
             }
             assert_eq!((p.distance(0), p.distance(255)), (green, red));
         }
+    }
+
+    #[test]
+    fn the_colors_of_the_nodes_can_be_chosen() {
+        let ctx = egui::Context::default();
+        let first = || {
+            let mut color = Color32::PLACEHOLDER;
+            let mut output = ctx.run_ui(Default::default(), |ui| color = Palette::of(ui).node(0));
+            output.textures_delta.clear();
+            color
+        };
+        ctx.set_theme(Theme::Dark);
+        assert_eq!(first(), DARK.node(0));
+        set_node_colors(&ctx, NodeColors::Windows);
+        assert_eq!(first(), DARK_WINDOWS.node(0));
+        ctx.set_theme(Theme::Light);
+        assert_eq!(first(), LIGHT_WINDOWS.node(0));
     }
 
     #[test]
