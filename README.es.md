@@ -227,6 +227,6 @@ Lo que más ayuda es un reporte de otra placa. Si la tuya se lee mal, [abrí un 
 
 [MIT](LICENSE) © Braian Leonel Wolkowyski
 
-La tipografía es [B612](https://github.com/polarsys/b612), con la [SIL Open Font License](assets/fonts/OFL.txt). Las licencias de las bibliotecas de Rust vienen en la descarga, en `THIRD-PARTY.txt`.
+La tipografía es [B612](https://github.com/polarsys/b612), con la [SIL Open Font License](assets/fonts/OFL.txt), y los íconos de los botones son [Fluent](https://github.com/microsoft/fluentui-system-icons), con la [licencia MIT](assets/fonts/MIT-fluent-icons.txt) de Microsoft. Las licencias de las bibliotecas de Rust vienen en la descarga, en `THIRD-PARTY.txt`.
 
 <sub>Las imágenes muestran el programa real en su modo demo, que simula una PC con 32 + 16 GB, a su velocidad real.</sub>

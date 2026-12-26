@@ -227,6 +227,6 @@ What helps most is a report from another board. If yours reads wrong, [open an i
 
 [MIT](LICENSE) © Braian Leonel Wolkowyski
 
-The typeface is [B612](https://github.com/polarsys/b612), under the [SIL Open Font License](assets/fonts/OFL.txt). The licenses of the Rust libraries come in the download, in `THIRD-PARTY.txt`.
+The typeface is [B612](https://github.com/polarsys/b612), under the [SIL Open Font License](assets/fonts/OFL.txt), and the icons of the buttons are [Fluent](https://github.com/microsoft/fluentui-system-icons), under the [MIT license](assets/fonts/MIT-fluent-icons.txt) of Microsoft. The licenses of the Rust libraries come in the download, in `THIRD-PARTY.txt`.
 
 <sub>The pictures show the real program in its demo mode, which simulates a PC with 32 + 16 GB, at its real speed.</sub>

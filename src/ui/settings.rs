@@ -32,6 +32,8 @@ pub struct Settings {
     #[serde(skip_serializing, deserialize_with = "present")]
     pub dark: Option<bool>,
     pub nodes_view: NodesView,
+    /// Everything there is to say about each node, always in sight.
+    pub details: bool,
     /// Chosen with Ctrl and + or -. The size of the window has its own share on top of it.
     pub zoom: f32,
     pub interval_ms: u64,
@@ -51,6 +53,7 @@ impl Default for Settings {
             theme: ThemePreference::System,
             dark: None,
             nodes_view: NodesView::default(),
+            details: false,
             zoom: 1.0,
             interval_ms: 1000,
             always_on_top: false,

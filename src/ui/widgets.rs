@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Align2, Color32, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
 
-use super::theme::{bold, Palette, SMALL, TITLE};
+use super::theme::{bold, Palette, BODY, SMALL, TITLE};
 use crate::model::GIB;
 use crate::verdict::Level;
 
@@ -42,6 +42,48 @@ pub fn title(ui: &mut Ui, text: impl Into<String>) -> Response {
 pub fn small(ui: &mut Ui, text: impl Into<String>) -> Response {
     let dim = Palette::of(ui).silk_dim;
     ui.label(RichText::new(text).size(SMALL).color(dim))
+}
+
+/// Small names over their values, in columns.
+pub fn fact_columns(ui: &mut Ui, facts: &[(&str, String)]) {
+    // The last one, the longest, takes what it needs.
+    let last = facts.last().map_or("", |(_, value)| value.as_str());
+    let rest = ui.available_width() - text_width(ui, last, super::theme::regular(BODY));
+    let pitch = (rest / (facts.len() as f32 - 1.0).max(1.0)).min(136.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        for (i, (name, value)) in facts.iter().enumerate() {
+            ui.vertical(|ui| {
+                if i + 1 < facts.len() {
+                    ui.set_width(pitch);
+                }
+                small(ui, *name);
+                ui.label(value);
+            });
+        }
+    });
+}
+
+/// The same facts one under another, for a tooltip, with some notes at the end.
+pub fn fact_list(ui: &mut Ui, facts: &[(&str, String)], notes: &[String]) {
+    ui.spacing_mut().interact_size.y = 16.0;
+    ui.spacing_mut().item_spacing.y = 4.0;
+    egui::Grid::new("facts")
+        .num_columns(2)
+        .spacing([18.0, 3.0])
+        .show(ui, |ui| {
+            for (name, value) in facts {
+                small(ui, *name);
+                ui.label(value);
+                ui.end_row();
+            }
+        });
+    ui.set_max_width(300.0);
+    for note in notes {
+        small(ui, note);
+    }
 }
 
 /// Paragraph with a comfortable line length.

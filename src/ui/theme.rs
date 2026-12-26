@@ -25,18 +25,21 @@ pub struct Palette {
     pub silk: Color32,
     pub silk_dim: Color32,
     /// What is selected, and the text on it.
-    accent: Color32,
-    on_accent: Color32,
+    pub accent: Color32,
+    pub on_accent: Color32,
     ok: Color32,
     info: Color32,
     warn: Color32,
     /// How busy a thread is or how far a node: gray, green, amber and red.
     heat: [Color32; 4],
     nodes: [Color32; 8],
+    /// The contacts of a RAM stick.
+    pub gold: Color32,
 }
 
-// The node colors keep apart for color-blind people too, next to each other and against
-// the board. With more than eight nodes they start over, so the number is always written.
+// The node colors are the ones of the Task Manager: processor, network, disk, graphics card
+// and memory. They keep apart for color-blind people too, next to each other and against the
+// board, and for that the purple is a bit darker here. With more than eight nodes they start over, so the number is always written.
 // So do the steps of the heat, because each one is also lighter or darker than the others.
 const DARK: Palette = Palette {
     ground: Color32::from_rgb(0x20, 0x20, 0x20),
@@ -58,15 +61,16 @@ const DARK: Palette = Palette {
         Color32::from_rgb(0xF0, 0x60, 0x4A),
     ],
     nodes: [
-        Color32::from_rgb(0xC5, 0x93, 0x0B),
-        Color32::from_rgb(0x3C, 0x9B, 0xD6),
-        Color32::from_rgb(0xE2, 0x67, 0x3F),
-        Color32::from_rgb(0xB7, 0x68, 0xCB),
-        Color32::from_rgb(0x7F, 0x9F, 0x1F),
-        Color32::from_rgb(0x74, 0x80, 0xE6),
-        Color32::from_rgb(0xD9, 0x56, 0x73),
-        Color32::from_rgb(0x2B, 0xB0, 0xB4),
+        Color32::from_rgb(0x39, 0xB8, 0xE3),
+        Color32::from_rgb(0xF5, 0x62, 0x8E),
+        Color32::from_rgb(0x84, 0xC7, 0x18),
+        Color32::from_rgb(0xC4, 0x55, 0xD6),
+        Color32::from_rgb(0xE8, 0x91, 0x2D),
+        Color32::from_rgb(0x5C, 0x9E, 0xFA),
+        Color32::from_rgb(0xD9, 0xB3, 0x2B),
+        Color32::from_rgb(0x8E, 0x7B, 0xF0),
     ],
+    gold: Color32::from_rgb(0xC5, 0x93, 0x0B),
 };
 
 const LIGHT: Palette = Palette {
@@ -89,15 +93,16 @@ const LIGHT: Palette = Palette {
         Color32::from_rgb(0xDC, 0x3C, 0x30),
     ],
     nodes: [
-        Color32::from_rgb(0x96, 0x68, 0x00),
-        Color32::from_rgb(0x1F, 0x7F, 0xB8),
-        Color32::from_rgb(0xBF, 0x4B, 0x24),
-        Color32::from_rgb(0x9A, 0x4F, 0xB0),
-        Color32::from_rgb(0x5E, 0x7A, 0x12),
-        Color32::from_rgb(0x4F, 0x5F, 0xD0),
-        Color32::from_rgb(0xB0, 0x33, 0x58),
-        Color32::from_rgb(0x00, 0x8A, 0xA0),
+        Color32::from_rgb(0x0A, 0x86, 0xB4),
+        Color32::from_rgb(0xC4, 0x2A, 0x64),
+        Color32::from_rgb(0x5B, 0x8F, 0x0A),
+        Color32::from_rgb(0x8E, 0x32, 0xAC),
+        Color32::from_rgb(0xB2, 0x5E, 0x00),
+        Color32::from_rgb(0x2F, 0x6F, 0xD0),
+        Color32::from_rgb(0x8A, 0x72, 0x00),
+        Color32::from_rgb(0x6A, 0x55, 0xD0),
     ],
+    gold: Color32::from_rgb(0x96, 0x68, 0x00),
 };
 
 impl Palette {
@@ -178,6 +183,10 @@ pub fn install(ctx: &egui::Context) {
             "bold",
             &include_bytes!("../../assets/fonts/B612-Bold.ttf")[..],
         ),
+        (
+            "icons",
+            &include_bytes!("../../assets/fonts/FluentIcons.ttf")[..],
+        ),
     ] {
         fonts
             .font_data
@@ -194,6 +203,35 @@ pub fn install(ctx: &egui::Context) {
     for (theme, p) in [(Theme::Dark, &DARK), (Theme::Light, &LIGHT)] {
         ctx.style_mut_of(theme, |style| set_style(style, p));
     }
+    // Nothing moves for who turned off the animations of the system.
+    let time = if animations_on() { 0.16 } else { 0.0 };
+    ctx.all_styles_mut(|style| style.animation_time = time);
+}
+
+#[cfg(windows)]
+fn animations_on() -> bool {
+    use windows::core::BOOL;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+    };
+    let mut on = BOOL(1);
+    // SAFETY: this query writes a BOOL, and `on` lives longer than the call. If it fails,
+    // `on` stays as it was.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            Default::default(),
+        )
+    };
+    on.as_bool()
+}
+
+/// Linux has no common place to ask.
+#[cfg(not(windows))]
+fn animations_on() -> bool {
+    true
 }
 
 fn set_style(style: &mut egui::Style, p: &Palette) {

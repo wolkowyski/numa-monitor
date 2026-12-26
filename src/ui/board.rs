@@ -5,9 +5,11 @@
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 
-use super::theme::{bold, mix, Palette, SMALL};
+use super::icons;
+use super::theme::{bold, mix, regular, Palette, SMALL};
 use super::widgets::{
-    chip, chip_level, chip_size, describe_drawing, small, swatch, text_at, title,
+    chip, chip_level, chip_size, describe_drawing, fact_columns, fact_list, small, swatch, text_at,
+    text_width, title,
 };
 use crate::channels::ChannelLayout;
 use crate::history::History;
@@ -22,10 +24,9 @@ const ROWS: u64 = 2;
 const GAP: f32 = 4.0;
 /// Room for the traces between the cores and the memory.
 const TRACES: f32 = 76.0;
-/// Height of the texts of a node, over and under its chips.
-const TEXTS: f32 = 68.0;
-/// Extra line of a memory-only node.
-const HELP: f32 = 18.0;
+/// Height of the line over the chips of a node, and of the details that open under them.
+const HEADING: f32 = 34.0;
+const DETAILS: f32 = 42.0;
 /// The smallest chips, for many nodes in a low window, and the widest ones for their height.
 const MIN_CHIP: f32 = 16.0;
 const MAX_RATIO: f32 = 1.6;
@@ -36,6 +37,8 @@ pub struct Board<'a> {
     pub sample: &'a Sample,
     pub history: &'a History,
     pub channels: &'a ChannelLayout,
+    /// How open the details are, from 0 to 1.
+    pub details: f32,
 }
 
 /// The channels behind the memory of a node, by their letter. Only when it is known for sure.
@@ -90,8 +93,8 @@ impl Board<'_> {
     fn chip_height(&self, height: f32) -> f32 {
         let nodes = &self.topo.nodes;
         let rows: u64 = nodes.iter().map(|n| self.rows(n)).sum();
-        let helps = nodes.iter().filter(|n| n.is_memory_only()).count() as f32;
-        let around = (TEXTS + 3.0 * self.pad()) * nodes.len() as f32 + HELP * helps;
+        let texts = HEADING + DETAILS * self.details;
+        let around = (texts + 3.0 * self.pad()) * nodes.len() as f32;
         (height - around) / rows as f32 - GAP
     }
 
@@ -144,18 +147,19 @@ impl Board<'_> {
         let bank_w = self.chips(node).div_ceil(rows) as f32 * (chip.x + GAP) - GAP;
         let bank = Rect::from_min_size(rect.min + vec2(bank_x, 0.0), vec2(bank_w, height));
         let pointer = response.hover_pos();
-        let mut hovered = self.cores(ui, node, cpu, pointer);
+        let hovered = self.cores(ui, node, cpu, pointer);
         if let Some(mem) = mem {
             self.bank(ui, node, mem, bank.min, chip);
-        }
-        if let Some(mem) = mem.filter(|_| pointer.is_some_and(|pos| bank.contains(pos))) {
-            hovered = Some(self.memory_lines(node, mem).join("\n"));
         }
         describe_drawing(&response, &self.summary(node, mem));
         if let Some(text) = hovered {
             response.on_hover_text_at_pointer(text);
+        } else if let Some(mem) = mem.filter(|_| pointer.is_some_and(|pos| bank.contains(pos))) {
+            response.on_hover_ui_at_pointer(|ui| self.memory_tip(ui, node, mem));
         }
-        self.caption(ui, node, mem, bank_x);
+        if self.details > 0.0 {
+            self.open_details(ui, node, mem, bank_x);
+        }
         ui.add_space(self.pad() - 4.0);
         let y = top..=ui.cursor().top();
         ui.add_space(self.pad());
@@ -173,56 +177,74 @@ impl Board<'_> {
         let size = fmt_round(self.chip_bytes());
         // Down to the next line whole, never cut in two.
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-        small(ui, self.t.legend_chip.replace("{size}", &size));
+        let details = self.details > 0.5;
+        if details {
+            small(ui, self.t.legend_chip.replace("{size}", &size));
+            ui.add_space(6.0);
+        }
         let color = p.node(self.topo.nodes.first().map_or(0, |n| n.id));
         for (label, used, cached) in [
             (self.t.legend_used, 1.0, 0.0),
             (self.t.legend_cache, 0.0, 1.0),
             (self.t.legend_free, 0.0, 0.0),
         ] {
-            ui.add_space(6.0);
             let (rect, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
             chip(ui, rect, color, used, cached);
             small(ui, label);
-        }
-        ui.add_space(6.0);
-        heat_legend(ui, self.t);
-        if self.topo.nodes.iter().any(|n| self.lanes(n).is_some()) {
             ui.add_space(6.0);
-            small(ui, self.t.legend_row);
+        }
+        heat_legend(ui, self.t);
+        let row = self.t.legend_row;
+        let fits = text_width(ui, row, regular(SMALL)) + 6.0 < ui.available_size_before_wrap().x;
+        if details && fits && self.topo.nodes.iter().any(|n| self.lanes(n).is_some()) {
+            ui.add_space(6.0);
+            small(ui, row);
         }
     }
 
+    /// The name of the node and what changes: how busy its threads and its memory are.
     fn heading(&self, ui: &mut Ui, node: &Node, mem: Option<&NodeMem>, bank_x: f32) {
         ui.horizontal(|ui| {
+            ui.set_min_height(HEADING - 8.0);
             let left = ui.cursor().left();
             swatch(ui, Palette::of(ui).node(node.id));
             title(ui, format!("{} {}", self.t.label_node, node.id));
-            let threads = if node.cpus.is_empty() {
-                self.t.memory_only.to_string()
+            if node.cpus.is_empty() {
+                small(ui, self.t.memory_only);
+                icons::help(ui, self.t.memory_only_help);
             } else {
-                let list = fmt_list(&node.cpus);
-                self.t.threads_list.replace("{list}", &list)
-            };
-            // A server can have a long list: all of it is under the pointer.
-            ui.scope(|ui| {
-                ui.set_max_width((left + bank_x - 12.0 - ui.cursor().left()).max(0.0));
-                let p = Palette::of(ui);
-                let label = egui::RichText::new(&threads).size(SMALL);
-                let label = label.color(p.silk_dim).background_color(p.panel);
-                ui.add(egui::Label::new(label).truncate())
-                    .on_hover_text(&threads);
-            });
+                quiet(ui, &self.threads(node)).on_hover_text(self.thread_list(node));
+            }
             ui.add_space((left + bank_x - ui.cursor().left()).max(0.0));
-            let size = match mem {
-                _ if !node.has_memory => self.t.no_memory.to_string(),
-                Some(m) => m.total.map(fmt_gib).unwrap_or_default(),
-                None => String::new(),
+            let Some(mem) = mem.filter(|_| node.has_memory) else {
+                small(ui, self.t.no_memory);
+                return;
             };
-            let origin = self.lanes(node).map(|l| self.origin(&l));
-            let known: Vec<String> = [Some(size), origin].into_iter().flatten().collect();
-            small(ui, known.join(", "));
+            usage(ui, self.t, mem);
+            if let Some(lanes) = self.lanes(node) {
+                self.channel(ui, &lanes);
+            }
         });
+    }
+
+    /// The kind of channel, at the right end. With the details, also where it comes from.
+    fn channel(&self, ui: &mut Ui, lanes: &Lanes) {
+        let short = match lanes {
+            Lanes::Two(_) => self.t.dual_channel,
+            Lanes::One(_) => self.t.single_channel,
+        };
+        let long = self.origin(lanes);
+        let room = ui.available_width() - 12.0;
+        let fits = self.details > 0.5 && text_width(ui, &long, regular(SMALL)) < room;
+        let right = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(right, |ui| {
+            small(ui, if fits { &long } else { short }).on_hover_text(&long);
+        });
+    }
+
+    fn thread_list(&self, node: &Node) -> String {
+        let list = fmt_list(&node.cpus);
+        self.t.threads_list.replace("{list}", &list)
     }
 
     /// `dual channel: 16 GiB of channel A and 16 GiB of channel B`.
@@ -343,60 +365,52 @@ impl Board<'_> {
         }
     }
 
-    fn caption(&self, ui: &mut Ui, node: &Node, mem: Option<&NodeMem>, bank_x: f32) {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let left = ui.cursor().left();
-            if !node.cpus.is_empty() {
-                ui.label(self.threads(node));
-            }
-            ui.add_space((left + bank_x - ui.cursor().left()).max(8.0));
-            let Some(mem) = mem.filter(|_| node.has_memory) else {
-                return;
-            };
-            let lines = self.memory_lines(node, mem);
-            let (first, rest) = lines.split_at(lines.len().min(2));
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
-                    ui.label(&first[0]);
-                    for text in &first[1..] {
-                        small(ui, text);
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
-                    // Down to the next line whole, never cut in two.
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    for text in rest {
-                        small(ui, text);
-                    }
-                });
-                if node.is_memory_only() && self.home(node).is_some() {
-                    small(ui, self.t.memory_only_help);
-                }
+    /// The details, as far as they have opened.
+    fn open_details(&self, ui: &mut Ui, node: &Node, mem: Option<&NodeMem>, bank_x: f32) {
+        let size = vec2(ui.available_width(), DETAILS * self.details - 4.0);
+        let (rect, _) = ui.allocate_exact_size(size.max(egui::Vec2::ZERO), Sense::hover());
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        ui.shrink_clip_rect(rect);
+        ui.set_opacity(self.details);
+        self.details(&mut ui, node, mem, bank_x);
+    }
+
+    /// Which threads the node has and what else there is to know about its memory.
+    fn details(&self, ui: &mut Ui, node: &Node, mem: Option<&NodeMem>, bank_x: f32) {
+        let rect = ui.max_rect();
+        if !node.cpus.is_empty() {
+            let left = Rect::from_min_size(rect.min, vec2(bank_x - 12.0, rect.height()));
+            // A server can have a long list: all of it is under the pointer.
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+                let list = self.thread_list(node);
+                quiet(ui, &list).on_hover_text(list);
             });
+        }
+        let Some(mem) = mem.filter(|_| node.has_memory) else {
+            return;
+        };
+        let right = Rect::from_min_max(rect.min + vec2(bank_x, 0.0), rect.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+            fact_columns(ui, &facts(self.t, self.history, node, mem));
+            if mem.total.is_none() {
+                small(ui, self.t.total_unknown);
+            }
         });
     }
 
-    /// What there is to say about the memory of a node, the most important first.
-    fn memory_lines(&self, node: &Node, mem: &NodeMem) -> Vec<String> {
-        let mut lines = vec![self.usage(mem)];
-        lines.push(match mem.total {
-            Some(_) => format!("{} {}", fmt_gib(mem.available), self.t.legend_available),
-            None => self.t.total_unknown.into(),
-        });
-        for (bytes, label) in [
-            (mem.cached, self.t.legend_cache),
-            (mem.free, self.t.legend_free),
-        ] {
-            lines.extend(bytes.map(|b| format!("{} {label}", fmt_gib(b))));
+    /// All there is to say about the memory of a node, for whoever points at it.
+    fn memory_tip(&self, ui: &mut Ui, node: &Node, mem: &NodeMem) {
+        let mut notes = Vec::new();
+        if mem.total.is_none() {
+            notes.push(self.t.total_unknown.to_string());
         }
-        lines.extend(peak_text(self.t, self.history, node));
-        // Data still to be written to disk. Only Linux says how much.
-        let modified = mem.modified.map(fmt_mib);
-        lines.extend(modified.map(|m| format!("{m} {}", self.t.legend_modified)));
-        lines
+        let size = fmt_round(self.chip_bytes());
+        notes.push(self.t.legend_chip.replace("{size}", &size));
+        if let Some(lanes) = self.lanes(node) {
+            notes.push(self.t.legend_row.to_string());
+            notes.push(self.origin(&lanes));
+        }
+        fact_list(ui, &facts(self.t, self.history, node, mem), &notes);
     }
 
     fn threads(&self, node: &Node) -> String {
@@ -410,18 +424,6 @@ impl Board<'_> {
             .replace("{pct}", &pct)
     }
 
-    fn usage(&self, mem: &NodeMem) -> String {
-        match (mem.used(), mem.total, mem.used_pct()) {
-            (Some(used), Some(total), Some(pct)) => self
-                .t
-                .used_of
-                .replace("{used}", &fmt_gib(used))
-                .replace("{total}", &fmt_gib(total))
-                .replace("{pct}", &format!("{pct:.0} %")),
-            _ => format!("{} {}", fmt_gib(mem.available), self.t.legend_available),
-        }
-    }
-
     /// The whole drawing of a node in words.
     fn summary(&self, node: &Node, mem: Option<&NodeMem>) -> String {
         let cores = if node.cpus.is_empty() {
@@ -430,7 +432,7 @@ impl Board<'_> {
             self.threads(node)
         };
         let memory = match mem {
-            Some(m) if node.has_memory => self.usage(m),
+            Some(m) if node.has_memory => usage_text(self.t, m),
             _ => self.t.no_memory.to_string(),
         };
         format!("{} {}: {cores}; {memory}", self.t.label_node, node.id)
@@ -530,9 +532,17 @@ impl Board<'_> {
     }
 }
 
+/// Small text over what joins two sockets, which goes behind it.
+fn quiet(ui: &mut Ui, text: &str) -> egui::Response {
+    let p = Palette::of(ui);
+    let text = egui::RichText::new(text).size(SMALL).color(p.silk_dim);
+    ui.add(egui::Label::new(text.background_color(p.panel)).truncate())
+}
+
 /// Width of the cores and of the memory in a board that wide.
 fn widths(width: f32) -> (f32, f32) {
-    let cpu = (width * 0.22).clamp(130.0, 230.0);
+    // At least as wide as the name of a node with its question mark, so no trace crosses it.
+    let cpu = (width * 0.22).clamp(188.0, 230.0);
     (cpu, width - cpu - TRACES)
 }
 
@@ -548,12 +558,42 @@ pub fn heat_legend(ui: &mut Ui, t: &Texts) {
     small(ui, t.legend_threads);
 }
 
-/// `Peak: 24.4 GiB at 02:41`.
-pub fn peak_text(t: &Texts, history: &History, node: &Node) -> Option<String> {
-    let peak = history.peak(node.id)?;
-    let time = peak.at.format("%H:%M").to_string();
-    let used = fmt_mib(peak.used);
-    Some(t.peak.replace("{used}", &used).replace("{time}", &time))
+/// How full a node is, large, and how much that is.
+pub fn usage(ui: &mut Ui, t: &Texts, mem: &NodeMem) {
+    if let Some(pct) = mem.used_pct() {
+        ui.label(egui::RichText::new(format!("{pct:.0} %")).font(bold(20.0)));
+    }
+    ui.label(usage_text(t, mem));
+}
+
+/// `24.4 of 32.0 GiB in use`, or what is available when the total is not known.
+pub fn usage_text(t: &Texts, mem: &NodeMem) -> String {
+    match (mem.used(), mem.total) {
+        (Some(used), Some(total)) => t
+            .used_of
+            .replace("{used}", fmt_gib(used).trim_end_matches(" GiB"))
+            .replace("{total}", &fmt_gib(total)),
+        _ => format!("{} {}", fmt_gib(mem.available), t.legend_available),
+    }
+}
+
+/// Name and value of what is not needed all the time.
+pub fn facts<'a>(
+    t: &'a Texts,
+    history: &History,
+    node: &Node,
+    mem: &NodeMem,
+) -> Vec<(&'a str, String)> {
+    let mut facts = vec![(t.col_available, fmt_gib(mem.available))];
+    facts.extend(mem.cached.map(|b| (t.col_cached, fmt_gib(b))));
+    facts.extend(mem.free.map(|b| (t.col_free, fmt_gib(b))));
+    // Data still to be written to disk. Only Linux says how much.
+    facts.extend(mem.modified.map(|b| (t.col_modified, fmt_mib(b))));
+    facts.extend(history.peak(node.id).map(|peak| {
+        let time = peak.at.format("%H:%M");
+        (t.col_peak, format!("{}, {time}", fmt_mib(peak.used)))
+    }));
+    facts
 }
 
 /// Draws a square per thread with the color of its load, from `(first corner, columns, size

@@ -27,9 +27,11 @@ on Linux with root, Intel boards, and 2.0.0 on a real Linux desktop and with NUM
 - [ ] Opening a heavy program moves the threads, the chips and the line under the verdict, without flickering, and
       takes the threads from green to amber and red.
 - [ ] **Programs** lists what the Task Manager lists, with similar figures.
+- [ ] Every icon says its name under the pointer, and the Narrator reads it.
+- [ ] With *Settings → Accessibility → Visual effects → Animation effects* off, nothing moves.
 - [ ] **Copy report** pastes the whole report. **Record CSV** writes a row per node and reading.
 - [ ] **Mini view** stays on top of the other windows and goes back to the previous size.
-- [ ] Closing and opening again keeps language, theme, interval and folder.
+- [ ] Closing and opening again keeps language, theme, interval, folder, view and *More info*.
 - [ ] With NUMA disabled: *"The system sees a single node"*, and the line below names the mixed RAM.
 
 ## On Linux

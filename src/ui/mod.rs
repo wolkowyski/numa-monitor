@@ -3,6 +3,7 @@
 mod board;
 mod cards;
 mod chart;
+mod icons;
 mod modules;
 mod programs;
 mod settings;
@@ -14,8 +15,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, vec2, Align, Key, Layout, Modifiers, RichText, ThemePreference, Vec2, ViewportCommand,
-    WindowLevel,
+    self, emath::easing, vec2, Align, Key, Layout, Modifiers, RichText, ThemePreference, Vec2,
+    ViewportCommand, WindowLevel,
 };
 
 use crate::channels::{layout, ChannelLayout};
@@ -32,6 +33,7 @@ use crate::verdict::{describe, evaluate, Level};
 use board::Board;
 use cards::Cards;
 use chart::Metric;
+use icons::{SIDE, SMALL_SIDE};
 use settings::{NodesView, Settings, HISTORY_WINDOWS, INTERVALS_MS};
 use theme::{bold, Palette, BODY, HEADING, TITLE};
 use widgets::{led, paragraph, small, text_width};
@@ -49,6 +51,8 @@ const MAX_FIT: f32 = 1.35;
 /// Smallest height of the chart under the board, and the one of its title and margins.
 const MIN_CHART: f32 = 108.0;
 const AROUND_CHART: f32 = 34.0;
+/// How long the nodes take to fill up when the window opens, in seconds.
+const OPENING: f32 = 0.7;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -115,6 +119,8 @@ struct App {
     tab: Tab,
     show_settings: bool,
     show_detail: bool,
+    /// When the nodes were first drawn.
+    opened_at: Option<Instant>,
     copied_at: Option<Instant>,
     /// State of the "right now" line (hysteresis between samples).
     live_state: LiveState,
@@ -166,6 +172,7 @@ impl App {
             tab: Tab::Nodes,
             show_settings: false,
             show_detail: false,
+            opened_at: None,
             copied_at: None,
             live_state: LiveState::default(),
         }
@@ -298,6 +305,15 @@ impl App {
         if self.show_settings {
             self.settings_window(&ctx, t);
         }
+        if let Some(age) = self.copied_ago() {
+            icons::toast(&ctx, t.copied, age);
+        }
+    }
+
+    /// How long ago the report was copied, while there is something to say about it.
+    fn copied_ago(&self) -> Option<f32> {
+        let age = self.copied_at?.elapsed().as_secs_f32();
+        (age < icons::TOAST).then_some(age)
     }
 }
 
@@ -320,9 +336,27 @@ fn waiting(ui: &mut egui::Ui, t: &Texts, error: Option<&str>) {
             }
             None => {
                 small(ui, t.waiting);
+                ui.add_space(8.0);
+                icons::skeleton(ui, 2, 72.0);
             }
         }
     });
+}
+
+/// The same sample with only that share of its load, for the nodes to fill up as the window
+/// opens.
+fn part_of(sample: &Sample, share: f32) -> Sample {
+    let part = |bytes: u64| (bytes as f64 * f64::from(share)) as u64;
+    let mut sample = sample.clone();
+    for mem in sample.nodes.iter_mut().map(|n| &mut n.mem) {
+        let used = mem.used().unwrap_or(0);
+        mem.available += used - part(used);
+        mem.cached = mem.cached.map(part);
+    }
+    for cpu in &mut sample.cpus {
+        cpu.usage_pct = cpu.usage_pct.map(|pct| pct * share);
+    }
+    sample
 }
 
 impl App {
@@ -431,33 +465,35 @@ impl App {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t.settings).clicked() {
-                    self.show_settings = !self.show_settings;
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let open = self.show_settings;
+                if icons::toggle(ui, icons::SETTINGS, t.settings, SIDE, open).clicked() {
+                    self.show_settings = !open;
                 }
-                if ui.button(t.mini_open).clicked() {
+                if icons::button(ui, icons::MINI_OPEN, t.mini_open, SIDE).clicked() {
                     self.set_mini(&ctx, true);
                 }
-                self.copy_button(ui, t, f);
+                if icons::copy(ui, t.copy_report, self.copied_ago()).clicked() {
+                    ctx.copy_text(to_markdown(f.topo, f.sample, self.lang()));
+                    self.copied_at = Some(Instant::now());
+                }
+                ui.add_space(8.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     text(ui, HEADING);
                 });
             });
         });
     }
 
-    /// What is going on right now, and the link to what it all means.
+    /// What is going on right now, and the button for what it all means.
     fn now_line(&mut self, ui: &mut egui::Ui, t: &Texts, now: Option<(Level, &str)>) {
-        let link = if self.show_detail {
-            t.detail_hide
-        } else {
-            t.detail_show
-        };
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 20.0;
+            ui.spacing_mut().interact_size.y = SMALL_SIDE;
             let mut size = BODY;
             if let Some((level, text)) = now {
                 // In a narrow window, a smaller letter keeps it all in one line.
-                let whole = text_width(ui, &format!("{text}{link}"), theme::regular(size));
+                let whole = text_width(ui, text, theme::regular(size)) + SMALL_SIDE;
                 let left = ui.available_size_before_wrap().x;
                 if whole + 2.0 * ui.spacing().item_spacing.x > left {
                     size = theme::SMALL;
@@ -468,94 +504,96 @@ impl App {
                 };
                 ui.label(RichText::new(text).size(size).color(color));
             }
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            let link = ui.link(RichText::new(link).size(size).underline());
-            if link.clicked() {
-                self.show_detail = !self.show_detail;
+            let open = self.show_detail;
+            if icons::toggle(ui, icons::HELP, t.verdict_help, SMALL_SIDE, open).clicked() {
+                self.show_detail = !open;
             }
         });
     }
 
-    fn copy_button(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
-        const FEEDBACK: Duration = Duration::from_secs(2);
-        let copied = self.copied_at.is_some_and(|at| at.elapsed() < FEEDBACK);
-        let label = if copied { t.copied } else { t.copy_report };
-        if ui.button(label).clicked() {
-            ui.ctx()
-                .copy_text(to_markdown(f.topo, f.sample, self.lang()));
-            self.copied_at = Some(Instant::now());
-            ui.ctx().request_repaint_after(FEEDBACK);
-        }
-    }
-
     fn content(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
-        let history = &f.state.history;
-        let chart = |ui: &mut egui::Ui, metric, window, height| {
-            chart::show(ui, t, f.topo, history, metric, window, height);
-        };
+        // What has just been opened fades in.
+        let ctx = ui.ctx().clone();
+        for (tab, _) in self.tabs(texts(self.lang()), f) {
+            let shown = ctx.animate_bool(ui.scope_id().with(tab as u8), tab == self.tab);
+            if tab == self.tab {
+                ui.set_opacity(shown);
+            }
+        }
         match self.tab {
             Tab::Nodes => self.nodes(ui, t, f),
-            Tab::History => {
-                ui.horizontal(|ui| {
-                    small(ui, t.chart_window);
-                    for secs in HISTORY_WINDOWS {
-                        let label = t.minutes.replace("{n}", &(secs / 60).to_string());
-                        ui.selectable_value(&mut self.settings.history_secs, secs, label);
-                    }
-                });
-                ui.add_space(8.0);
-                let window = self.settings.history_secs;
-                let height = ((ui.available_height() - 90.0) / 2.0).max(130.0);
-                chart(ui, Metric::Mem, window, height);
-                ui.add_space(8.0);
-                chart(ui, Metric::Cpu, window, height);
-            }
+            Tab::History => self.history(ui, t, f),
             Tab::Modules => modules::show(ui, self.lang(), f.topo, &f.channels),
             Tab::Programs => programs::show(ui, t, f.topo, &self.scanner),
             Tab::Traffic => traffic::show(ui, t, f.topo, f.sample),
         }
     }
 
+    fn history(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
+        ui.horizontal(|ui| {
+            small(ui, t.chart_window);
+            for secs in HISTORY_WINDOWS {
+                let label = t.minutes.replace("{n}", &(secs / 60).to_string());
+                ui.selectable_value(&mut self.settings.history_secs, secs, label);
+            }
+        });
+        let window = self.settings.history_secs;
+        let height = ((ui.available_height() - 106.0) / 2.0).max(130.0);
+        for metric in [Metric::Mem, Metric::Cpu] {
+            ui.add_space(8.0);
+            let view = chart::View {
+                metric,
+                window,
+                height,
+                times: 4,
+            };
+            chart::show(ui, t, f.topo, &f.state.history, &view);
+        }
+    }
+
     /// The nodes, as a board or as cards, and the chart of their memory.
     fn nodes(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
+        let ctx = ui.ctx().clone();
+        let opened = self.opened_at.get_or_insert_with(Instant::now);
+        let opened = icons::progress(&ctx, opened.elapsed().as_secs_f32(), OPENING);
+        let filling = (opened < 1.0).then(|| part_of(f.sample, easing::cubic_out(opened)));
+        let sample = filling.as_ref().unwrap_or(f.sample);
         let history = &f.state.history;
+        let settings = &mut self.settings;
+        let id = ui.scope_id();
         let board = Board {
             t,
             topo: f.topo,
-            sample: f.sample,
+            sample,
             history,
             channels: &f.channels,
+            details: ctx.animate_bool_responsive(id.with("details"), settings.details),
         };
-        let view = &mut self.settings.nodes_view;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().interact_size.y = 20.0;
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.scope(|ui| {
-                    ui.spacing_mut().button_padding = vec2(10.0, 3.0);
-                    ui.selectable_value(view, NodesView::Cards, t.view_cards);
-                    ui.selectable_value(view, NodesView::Board, t.view_board);
-                });
-                let left = Layout::left_to_right(Align::Center).with_main_wrap(true);
-                ui.with_layout(left, |ui| match view {
-                    NodesView::Board => board.legend(ui),
-                    NodesView::Cards => board::heat_legend(ui, t),
-                });
-            });
-        });
+        nodes_bar(ui, t, settings, &board);
         ui.add_space(2.0);
+        let is_cards = settings.nodes_view == NodesView::Cards;
+        let cards = ctx.animate_bool(id.with("cards"), is_cards);
+        ui.multiply_opacity(if is_cards { cards } else { 1.0 - cards });
 
         let chart = |ui: &mut egui::Ui, metric, height| {
-            chart::show(ui, t, f.topo, history, metric, HISTORY_WINDOWS[0], height);
+            let view = chart::View {
+                metric,
+                window: HISTORY_WINDOWS[0],
+                height,
+                times: if settings.details { 4 } else { 2 },
+            };
+            chart::show(ui, t, f.topo, history, &view);
         };
         let space = ui.available_size();
         // As flat as in the normal window, not more.
         let lowest = (space.x / 10.0).clamp(MIN_CHART, 240.0);
-        if self.settings.nodes_view == NodesView::Cards {
+        if is_cards {
             Cards {
                 t,
                 topo: f.topo,
-                sample: f.sample,
+                sample,
                 history,
+                details: settings.details,
             }
             .show(ui);
         } else if let Some(width) = board.beside_charts(space, lowest + AROUND_CHART) {
@@ -584,22 +622,27 @@ impl App {
     /// The bar at the bottom: interval, recording and problems.
     fn controls(&mut self, ui: &mut egui::Ui, t: &Texts, state: &State) {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             if state.csv_path.is_some() {
-                if ui.button(t.stop_csv).clicked() {
+                if icons::toggle(ui, icons::STOP, t.stop_csv, SIDE, true).clicked() {
                     self.sampler.stop_csv();
                 }
-            } else if ui.button(t.record_csv).clicked() {
+            } else if icons::toggle(ui, icons::RECORD, t.record_csv, SIDE, false).clicked() {
                 self.sampler.start_csv(&self.settings.csv_dir);
             }
-            if ui.button(t.open_folder).clicked() {
+            if icons::button(ui, icons::FOLDER, t.open_folder, SIDE).clicked() {
                 open_folder(&self.settings.csv_dir);
             }
+            ui.add_space(8.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let picker = self.interval_picker(ui);
-                let label = small(ui, t.interval);
-                picker.labelled_by(label.id);
+                let label = icons::label(ui, icons::TIMER, t.interval);
+                picker.labelled_by(label.id).on_hover_text(t.interval);
                 ui.add_space(8.0);
-                ui.checkbox(&mut self.settings.always_on_top, t.always_on_top);
+                let on = self.settings.always_on_top;
+                if icons::toggle(ui, icons::PIN, t.always_on_top, SIDE, on).clicked() {
+                    self.settings.always_on_top = !on;
+                }
                 ui.add_space(8.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     self.status(ui, t, state);
@@ -632,10 +675,13 @@ impl App {
             let path = path.display().to_string();
             (Level::Ok, t.recording_to.replace("{path}", &path))
         } else {
-            let secs = age.as_secs().to_string();
-            small(ui, t.updated_ago.replace("{s}", &secs));
+            if self.settings.details {
+                let secs = age.as_secs().to_string();
+                small(ui, t.updated_ago.replace("{s}", &secs));
+            }
             return;
         };
+        ui.spacing_mut().item_spacing.x = 8.0;
         led(ui, level, 10.0);
         ui.add(egui::Label::new(RichText::new(&text).size(theme::SMALL)).truncate())
             .on_hover_text(text);
@@ -668,20 +714,23 @@ impl App {
             board::strip(ui, t, f.topo, f.sample);
             let (line, state) = live(f.topo, f.sample, &f.channels, self.live_state);
             self.live_state = state;
-            if let Some(line) = &line {
-                ui.horizontal_top(|ui| {
-                    // Always room for two lines, so the window does not jump.
-                    ui.set_min_height(34.0);
+            // Always room for two lines, so the window does not jump.
+            let size = vec2(ui.available_width(), 36.0);
+            let right = Layout::right_to_left(Align::Center);
+            let row = ui.allocate_ui_with_layout(size, right, |ui| {
+                let back = icons::button(ui, icons::MINI_CLOSE, t.mini_close, SIDE);
+                let Some(line) = &line else { return back };
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     led(ui, line.level, 10.0);
                     let (text, _) = describe_live(line, self.lang());
                     ui.add(egui::Label::new(RichText::new(text).size(theme::SMALL)).wrap());
                 });
-            }
-            let back = ui.link(RichText::new(t.mini_close).underline());
-            if back.clicked() || ctx.input(|i| i.key_pressed(Key::Escape)) {
+                back
+            });
+            if row.inner.clicked() || ctx.input(|i| i.key_pressed(Key::Escape)) {
                 self.set_mini(&ctx, false);
             }
-            back.rect.bottom() + 12.0 - ui.ctx().content_rect().top()
+            row.response.rect.bottom() + 12.0 - ui.ctx().content_rect().top()
         });
         // As tall as what it shows, which depends on the number of nodes.
         let size = vec2(MINI_WIDTH, content.inner);
@@ -741,6 +790,30 @@ impl App {
             });
         self.show_settings &= open;
     }
+}
+
+/// Over the nodes: what the colors mean, whether to say everything, and how to draw them.
+fn nodes_bar(ui: &mut egui::Ui, t: &Texts, settings: &mut Settings, board: &Board) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = SMALL_SIDE;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let view = &mut settings.nodes_view;
+            let views = [
+                (NodesView::Board, icons::BOARD, t.view_board),
+                (NodesView::Cards, icons::CARDS, t.view_cards),
+            ];
+            icons::switch(ui, view, views);
+            let on = settings.details;
+            if icons::toggle(ui, icons::INFO, t.details, SMALL_SIDE, on).clicked() {
+                settings.details = !on;
+            }
+            let left = Layout::left_to_right(Align::Center).with_main_wrap(true);
+            ui.with_layout(left, |ui| match view {
+                NodesView::Board => board.legend(ui),
+                NodesView::Cards => board::heat_legend(ui, t),
+            });
+        });
+    });
 }
 
 fn open_folder(dir: &Path) {
@@ -830,6 +903,7 @@ mod tests {
                         app.settings.nodes_view = view;
                         let mut texts = Vec::new();
                         for i in 0..40 {
+                            app.settings.details = i >= 20;
                             let at = pos2((i * 97 % 1000) as f32, (i * 53 % 740) as f32);
                             texts = frame(&ctx, &mut app, size, at);
                         }
@@ -842,35 +916,133 @@ mod tests {
         }
     }
 
-    /// What version 1 had in sight and version 2.0 lost: it stays, in both views.
+    /// What a screen reader finds, and where.
+    fn names(ctx: &egui::Context, app: &mut App) -> Vec<(String, Pos2)> {
+        ctx.enable_accesskit();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, FULL_SIZE)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        let update = output.platform_output.accesskit_update;
+        let nodes = update.expect("it is on").nodes.into_iter();
+        let named = nodes.filter_map(|(_, node)| {
+            let name = node.label().or(node.value())?.to_string();
+            let at = node.bounds()?;
+            let center = pos2((at.x0 + at.x1) as f32 / 2.0, (at.y0 + at.y1) as f32 / 2.0);
+            Some((name, center))
+        });
+        named.collect()
+    }
+
+    fn click(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<String> {
+        let names = names(ctx, app);
+        let found = names.iter().find(|(n, _)| n == name);
+        let (_, pos) = found.unwrap_or_else(|| panic!("no {name:?} in {names:?}"));
+        for pressed in [true, false] {
+            let button = Event::PointerButton {
+                pos: *pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            press(ctx, app, FULL_SIZE, vec![Event::PointerMoved(*pos), button]);
+        }
+        frame(ctx, app, FULL_SIZE, *pos)
+    }
+
+    /// No buttons with text, but each one still has a name and does what it says.
     #[test]
-    fn the_details_of_a_node_are_always_in_sight() {
+    fn icons_have_a_name_and_work() {
+        let ctx = egui::Context::default();
+        let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let names: Vec<String> = names(&ctx, &mut app).into_iter().map(|n| n.0).collect();
+        for name in ["Record CSV", "Open folder", "Measure every", "Board"] {
+            assert!(names.iter().any(|n| n == name), "{name:?} in {names:?}");
+        }
+        // The question mark of the memory-only node says it all, with no pointer.
+        assert!(names.iter().any(|n| n.starts_with("It has no cores")));
+
+        app.show_detail = false;
+        assert!(click(&ctx, &mut app, "Copy report").contains(&"Report copied".into()));
+        click(&ctx, &mut app, "What it means");
+        assert!(app.show_detail);
+        click(&ctx, &mut app, "Cards");
+        assert_eq!(app.settings.nodes_view, NodesView::Cards);
+        click(&ctx, &mut app, "More info");
+        assert!(app.settings.details);
+        click(&ctx, &mut app, "Always on top");
+        assert!(app.settings.always_on_top);
+        click(&ctx, &mut app, "Settings");
+        assert!(app.show_settings);
+        app.show_settings = false;
+        click(&ctx, &mut app, "Mini view");
+        assert!(app.settings.mini);
+        click(&ctx, &mut app, "Full window");
+        assert!(!app.settings.mini);
+    }
+
+    /// What is not needed all the time is a click away, or under the pointer. Never lost.
+    #[test]
+    fn the_details_of_a_node_are_at_hand() {
+        const DETAILS: [&str; 5] = ["Available", "Cache", "Free", "Modified", "Peak"];
         let ctx = egui::Context::default();
         let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
         app.show_detail = false;
+        ctx.all_styles_mut(|style| {
+            style.animation_time = 0.0;
+            style.interaction.tooltip_delay = 0.0;
+            style.interaction.show_tooltips_only_when_still = false;
+        });
+        let all = |texts: &[String]| DETAILS.iter().all(|d| texts.iter().any(|t| t == d));
         for view in [NodesView::Board, NodesView::Cards] {
-            app.tab = Tab::Nodes;
             app.settings.nodes_view = view;
-            frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
-            let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
+            app.settings.details = false;
+            let look = |app: &mut App, at| {
+                frame(&ctx, app, FULL_SIZE, at);
+                frame(&ctx, app, FULL_SIZE, at)
+            };
+            let closed = look(&mut app, pos2(1.0, 1.0));
+            assert!(!DETAILS.iter().any(|d| closed.iter().any(|t| t == d)));
             for wanted in [
                 "AMD Ryzen 5 7600 6-Core Processor · Demo",
                 "threads",
                 "memory only",
-                "GiB available",
-                "MiB modified",
-                "It has no cores of its own",
-                // The scale of the chart.
-                "-1:30",
-                "Updated 0\u{a0}s ago",
+                "GiB in use",
             ] {
-                let found = texts.iter().any(|t| t.contains(wanted));
-                assert!(found, "{wanted:?} in {view:?}: {texts:?}");
+                let found = closed.iter().any(|t| t.contains(wanted));
+                assert!(found, "{wanted:?} in {view:?}: {closed:?}");
+            }
+            let mut points = (100..400).step_by(10).map(|y| pos2(400.0, y as f32));
+            assert!(points.any(|at| all(&look(&mut app, at))), "{view:?}");
+
+            app.settings.details = true;
+            let open = look(&mut app, pos2(1.0, 1.0));
+            // On the cards, the cache and the free memory are next to their colors.
+            let open = open.iter().map(|t| match t {
+                t if t.starts_with("cache ") => "Cache".to_string(),
+                t if t.starts_with("free ") => "Free".to_string(),
+                t => t.clone(),
+            });
+            let open: Vec<String> = open.collect();
+            assert!(all(&open), "{view:?}: {open:?}");
+            for wanted in ["-1:30", "Updated 0\u{a0}s ago"] {
+                assert!(open.iter().any(|t| t == wanted), "{wanted:?} in {view:?}");
             }
         }
-        app.tab = Tab::History;
-        let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
-        assert!(texts.contains(&"5 min".to_string()));
+    }
+
+    #[test]
+    fn the_nodes_fill_up_without_changing_size() {
+        let (_, sample) = machine(DemoProfile::Mixed);
+        assert_eq!(part_of(&sample, 1.0), sample);
+        let half = part_of(&sample, 0.5);
+        for (part, whole) in half.nodes.iter().zip(&sample.nodes) {
+            assert_eq!(part.mem.total, whole.mem.total);
+            assert_eq!(part.mem.used(), whole.mem.used().map(|used| used / 2));
+        }
     }
 
     #[test]
@@ -923,7 +1095,7 @@ mod tests {
             .all(|n| texts.contains(&n.to_string())));
         app.set_mini(&ctx, false);
         let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
-        assert!(texts.contains(&"Record CSV".to_string()));
+        assert!(texts.contains(&"RAM in use".to_string()));
     }
 
     /// A machine made up for a test.
@@ -1005,7 +1177,8 @@ mod tests {
             ] {
                 app.tab = tab;
                 app.settings.nodes_view = view;
-                for size in [FULL_SIZE, MIN_FULL_SIZE] {
+                for (size, details) in [(FULL_SIZE, false), (MIN_FULL_SIZE, true)] {
+                    app.settings.details = details;
                     let texts = frame(&ctx, &mut app, size, pos2(420.0, 220.0));
                     assert!(texts.len() > 10, "{:?}", tab as u8);
                 }

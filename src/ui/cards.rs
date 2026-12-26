@@ -3,13 +3,14 @@
 
 use eframe::egui::{self, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
 
-use super::board::{cells, peak_text};
-use super::theme::{bold, regular, Palette, BODY, SMALL, TITLE};
-use super::widgets::{describe_drawing, small, text_at, text_width};
+use super::board::{cells, facts, usage, usage_text};
+use super::icons;
+use super::theme::{bold, regular, Palette, BODY, SMALL};
+use super::widgets::{describe_drawing, fact_columns, fact_list, small, text_at, text_width};
 use crate::history::History;
 use crate::i18n::Texts;
 use crate::model::{Node, NodeMem, Sample, Topology};
-use crate::report::{fmt_gib, fmt_mib};
+use crate::report::fmt_gib;
 
 const MIN_WIDTH: f32 = 330.0;
 const APART: f32 = 10.0;
@@ -21,6 +22,7 @@ pub struct Cards<'a> {
     pub topo: &'a Topology,
     pub sample: &'a Sample,
     pub history: &'a History,
+    pub details: bool,
 }
 
 impl Cards<'_> {
@@ -101,17 +103,17 @@ impl Cards<'_> {
     }
 
     fn memory(&self, ui: &mut Ui, node: &Node, mem: &NodeMem) {
-        let available = format!("{} {}", fmt_gib(mem.available), self.t.legend_available);
-        let (Some(total), Some(used), Some(pct)) = (mem.total, mem.used(), mem.used_pct()) else {
-            ui.label(available);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            usage(ui, self.t, mem);
+        });
+        let (Some(total), Some(used)) = (mem.total, mem.used()) else {
             small(ui, self.t.total_unknown);
             return;
         };
         let p = Palette::of(ui);
         let color = p.node(node.id);
-        let usage = format!("{} / {}  ({pct:.0} %)", fmt_gib(used), fmt_gib(total));
-        ui.label(RichText::new(&usage).font(regular(TITLE)));
-
+        ui.add_space(2.0);
         let size = vec2(ui.available_width(), 16.0);
         let (bar, response) = ui.allocate_exact_size(size, Sense::hover());
         let part = |bytes: u64| {
@@ -124,7 +126,9 @@ impl Cards<'_> {
         for (rect, color) in [(part(used + cached), p.cache(color)), (part(used), color)] {
             ui.painter().rect_filled(rect, 4.0, color);
         }
-        describe_drawing(&response, &usage);
+        let facts = facts(self.t, self.history, node, mem);
+        describe_drawing(&response, &usage_text(self.t, mem));
+        response.on_hover_ui_at_pointer(|ui| fact_list(ui, &facts, &[]));
 
         let amounts = [
             (Some(used), color, self.t.legend_used),
@@ -138,22 +142,22 @@ impl Cards<'_> {
                 }
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            // Down to the next line whole, never cut in two.
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            small(ui, available);
-            if let Some(peak) = peak_text(self.t, self.history, node) {
-                small(ui, peak);
-            }
-            if let Some(bytes) = mem.modified {
-                small(ui, format!("{} {}", fmt_mib(bytes), self.t.legend_modified));
-            }
-        });
+        if self.details {
+            ui.add_space(4.0);
+            // The cache and the free memory are already next to their colors.
+            let named = [self.t.col_cached, self.t.col_free];
+            let rest = facts.into_iter().filter(|(name, _)| !named.contains(name));
+            fact_columns(ui, &rest.collect::<Vec<_>>());
+        }
     }
 
     fn threads(&self, ui: &mut Ui, node: &Node) {
         if node.cpus.is_empty() {
-            small(ui, self.t.memory_only_help);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                small(ui, self.t.no_cores);
+                icons::help(ui, self.t.memory_only_help);
+            });
             return;
         }
         let columns = ((ui.available_width() + 3.0) / CELL).max(1.0) as usize;

@@ -14,13 +14,22 @@ Version 2.0 left behind some details of the old window. They are back, inside th
 - **Each thread has the color of its load:** gray when idle, then green, amber and red. On the board it also fills up,
   so the color is not the only sign.
 - The processor and the system are always in sight, next to the tabs.
-- Each node says how much memory it has available and which threads it has (`0-11`). A memory-only node explains when
-  programs use it, and on Linux there is also the modified memory.
-- A window of 5 minutes in the history, and how long ago the last reading was.
+- **More info:** what is available, the cache, the free memory, the peak and the threads of each node (`0-11`), a
+  click away. Closed, only what changes is in sight, and pointing at the memory shows the same. On Linux there is also
+  the modified memory. The app remembers how you leave it.
+- A question mark next to a memory-only node explains when programs use it.
+- A window of 5 minutes in the history, and with *More info*, how long ago the last reading was.
 
 ### Changed
 
+- **The buttons are icons**, the ones of Windows. The name of each one is under the pointer, and screen readers say it.
 - **The dark theme is gray with light blue**, like the apps of Windows, instead of green. The light one stays the same.
+- **The nodes have the colors of the Task Manager**, in both themes: light blue, pink, green and purple. The charts have a
+  grid and an area under each line, as there.
+- How full each node is goes first and large, and what was written twice is written once.
+- What you press answers: the choice slides between the board and the cards, the details open, and a tick draws itself
+  when the report is copied. The nodes fill up as the window opens. Once it is done nothing moves, so it uses the same
+  processor time as before, and on Windows it respects the setting that turns the animations off.
 - Each node of the board has its own panel, so it is clear where one ends.
 - Everything grows with the window, up to a third. On a full screen the chips and the charts keep their shape, and
   with many nodes the charts go next to the board.
