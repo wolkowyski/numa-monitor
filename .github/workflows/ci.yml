@@ -37,6 +37,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - name: The licenses that travel with the program
+        shell: bash
+        run: python .github/third-party.py $(rustc -vV | sed -n 's/host: //p') third-party.txt && head -c 300 third-party.txt
       - name: Console modes, with every demo profile and with this machine
         shell: bash
         run: |

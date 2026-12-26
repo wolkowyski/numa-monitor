@@ -43,16 +43,17 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $name = "numa-monitor-${{ github.ref_name }}-windows-x64"
+          $name = "numa-monitor-windows-x64"  # without the version: the README links to the last one
           New-Item -ItemType Directory -Path $name | Out-Null
           Copy-Item target/release/numa-monitor.exe, LICENSE, assets/README.txt -Destination $name
           Copy-Item assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
+          python .github/third-party.py x86_64-pc-windows-msvc "$name/THIRD-PARTY.txt"
           Compress-Archive -Path $name -DestinationPath "$name.zip"
           ./.github/open-window.ps1 "$name/numa-monitor.exe"
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: numa-monitor-*-windows-x64.zip
+          path: numa-monitor-windows-x64.zip
 
   linux:
     # Ubuntu 22.04: with an older glibc the binary works on more distributions.
@@ -73,16 +74,17 @@ jobs:
       - run: cargo build --release
       - name: Package
         run: |
-          name="numa-monitor-${{ github.ref_name }}-linux-x64"
+          name="numa-monitor-linux-x64"
           mkdir "$name"
           cp target/release/numa-monitor LICENSE assets/README.txt "$name/"
           cp assets/fonts/OFL.txt "$name/LICENSE-B612-font.txt"
+          python3 .github/third-party.py x86_64-unknown-linux-gnu "$name/THIRD-PARTY.txt"
           tar czf "$name.tar.gz" "$name"
           sh .github/open-window.sh "$name/numa-monitor"
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: numa-monitor-*-linux-x64.tar.gz
+          path: numa-monitor-linux-x64.tar.gz
 
   release:
     needs: [windows, linux]
