@@ -6,19 +6,50 @@ use super::theme::{bold, Palette, SMALL, TITLE};
 use crate::model::GIB;
 use crate::verdict::Level;
 
-/// A status light: green when all is well, orange for a warning. The text next to it says
-/// the same.
+/// A status light: green with a tick when all is well, blue with an "i" for something to know
+/// and amber with an exclamation mark for a warning. The text next to it says the same.
 pub fn led(ui: &mut Ui, level: Level, size: f32) {
-    let p = Palette::of(ui);
+    let tone = Palette::of(ui).level(level);
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size + 4.0), Sense::hover());
     let body = Rect::from_center_size(rect.center(), Vec2::splat(size));
-    ui.painter().rect_filled(body, 2.0, p.level(level));
-    ui.painter().rect_stroke(
-        body,
-        2.0,
-        Stroke::new(1.0, p.silk_dim),
-        egui::StrokeKind::Outside,
-    );
+    let painter = ui.painter();
+    painter.rect_filled(body, 3.0, tone.ink);
+    let mark = match level {
+        Level::Ok => {
+            let tick = [(0.24, 0.52), (0.43, 0.71), (0.77, 0.3)]
+                .map(|(x, y)| body.min + Vec2::new(x, y) * size);
+            let stroke = Stroke::new(size / 7.0, tone.fill);
+            painter.add(egui::Shape::line(tick.to_vec(), stroke));
+            return;
+        }
+        Level::Info => "i",
+        Level::Warn => "!",
+    };
+    let font = bold(size * 0.85);
+    painter.text(body.center(), Align2::CENTER_CENTER, mark, font, tone.fill);
+}
+
+/// The strip behind what the app has to say, in the color of its level.
+pub fn band<R>(ui: &mut Ui, level: Level, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let tone = Palette::of(ui).level(level);
+    egui::Frame::new()
+        .fill(tone.fill)
+        .stroke(Stroke::new(1.0, tone.ink))
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui)
+        })
+        .inner
+}
+
+/// How wide a text comes out, in one line.
+pub fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER)
+        .size()
+        .x
 }
 
 /// The square that says which node a text is about.

@@ -4,7 +4,7 @@
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 
-use super::theme::{bold, regular, Palette, SMALL};
+use super::theme::{bold, mix, Palette, SMALL};
 use super::widgets::{
     chip, chip_level, chip_size, describe_drawing, small, swatch, text_at, title,
 };
@@ -12,7 +12,7 @@ use crate::channels::ChannelLayout;
 use crate::history::History;
 use crate::i18n::Texts;
 use crate::model::{Node, NodeMem, Sample, Topology};
-use crate::report::{fmt_gib, fmt_mib, fmt_round};
+use crate::report::{fmt_gib, fmt_list, fmt_mib, fmt_round};
 
 /// Chips of the largest node, at most.
 const MAX_CHIPS: u64 = 32;
@@ -21,6 +21,8 @@ const ROWS: u64 = 2;
 const GAP: f32 = 4.0;
 /// Room for the traces between the cores and the memory.
 const TRACES: f32 = 76.0;
+/// Height of the texts of a node, over and under its chips.
+const TEXTS: f32 = 80.0;
 
 pub struct Board<'a> {
     pub t: &'a Texts,
@@ -28,6 +30,8 @@ pub struct Board<'a> {
     pub sample: &'a Sample,
     pub history: &'a History,
     pub channels: &'a ChannelLayout,
+    /// Height to leave free under the board, if the chips can shrink that much.
+    pub below: f32,
 }
 
 /// The channels behind the memory of a node, by their letter. Only when it is known for sure.
@@ -48,6 +52,7 @@ impl Board<'_> {
     pub fn show(&self, ui: &mut Ui) {
         // Nothing here is a control: the lines of text do not need the height of one.
         ui.spacing_mut().interact_size.y = 20.0;
+        ui.spacing_mut().item_spacing.y = 4.0;
         let largest = self
             .sample
             .nodes
@@ -73,9 +78,12 @@ impl Board<'_> {
         let pitch = (width - bank_x) / columns.max().unwrap_or(1).max(1) as f32;
         // Everything fits without scrolling when the nodes are few; then they shrink a bit.
         let rows: u64 = self.topo.nodes.iter().map(|n| self.rows(n)).sum();
-        let for_chips = ui.available_height() - 72.0 * self.topo.nodes.len() as f32;
+        let texts = TEXTS * self.topo.nodes.len() as f32;
+        let for_chips = ui.available_height() - self.below - texts;
         let chip_h = (for_chips / rows as f32 - GAP).clamp(20.0, (pitch * 1.1).clamp(20.0, 40.0));
 
+        // What goes behind the rest is drawn last, when it is known where everything is.
+        let behind = ui.painter().add(egui::Shape::Noop);
         let mut placed = Vec::new();
         for node in &self.topo.nodes {
             let mem = self.sample.node(node.id).map(|n| &n.mem);
@@ -107,7 +115,7 @@ impl Board<'_> {
                 response.on_hover_text_at_pointer(text);
             }
             self.caption(ui, node, mem, bank_x);
-            ui.add_space(12.0);
+            ui.add_space(4.0);
             placed.push(Placed {
                 node,
                 cpu,
@@ -115,7 +123,7 @@ impl Board<'_> {
                 lanes: self.lanes(node),
             });
         }
-        self.traces(ui, &placed);
+        self.traces(ui, &placed, behind);
     }
 
     fn legend(&self, ui: &mut Ui, size: u64) {
@@ -133,6 +141,14 @@ impl Board<'_> {
                 chip(ui, rect, color, used, cached);
                 small(ui, label);
             }
+            ui.add_space(6.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(44.0, 13.0), Sense::hover());
+            for i in 0..11 {
+                let step =
+                    Rect::from_min_size(rect.min + vec2(i as f32 * 4.0, 0.0), vec2(4.0, 13.0));
+                ui.painter().rect_filled(step, 0.0, p.heat(i as f32 * 10.0));
+            }
+            small(ui, self.t.legend_threads);
             if self.topo.nodes.iter().any(|n| self.lanes(n).is_some()) {
                 ui.add_space(6.0);
                 small(ui, self.t.legend_row);
@@ -146,6 +162,21 @@ impl Board<'_> {
             let left = ui.cursor().left();
             swatch(ui, Palette::of(ui).node(node.id));
             title(ui, format!("{} {}", self.t.label_node, node.id));
+            let threads = if node.cpus.is_empty() {
+                self.t.memory_only.to_string()
+            } else {
+                let list = fmt_list(&node.cpus);
+                self.t.threads_list.replace("{list}", &list)
+            };
+            // A server can have a long list: all of it is under the pointer.
+            ui.scope(|ui| {
+                ui.set_max_width((left + bank_x - 12.0 - ui.cursor().left()).max(0.0));
+                let p = Palette::of(ui);
+                let label = egui::RichText::new(&threads).size(SMALL);
+                let label = label.color(p.silk_dim).background_color(p.ground);
+                ui.add(egui::Label::new(label).truncate())
+                    .on_hover_text(&threads);
+            });
             ui.add_space((left + bank_x - ui.cursor().left()).max(0.0));
             let size = match mem {
                 _ if !node.has_memory => self.t.no_memory.to_string(),
@@ -203,8 +234,8 @@ impl Board<'_> {
         }
     }
 
-    /// Draws the threads of the node, each one as full as it is busy. Returns the text for
-    /// the one under the pointer.
+    /// Draws the threads of the node, each one as full and as warm as it is busy. Returns the
+    /// text for the one under the pointer.
     fn cores(&self, ui: &Ui, node: &Node, rect: Rect, pointer: Option<Pos2>) -> Option<String> {
         let p = Palette::of(ui);
         let painter = ui.painter();
@@ -244,20 +275,21 @@ impl Board<'_> {
             Stroke::NONE,
         ));
 
-        let inner = rect.shrink2(vec2(16.0, 10.0));
+        let inner = rect.shrink2(vec2(16.0, 7.0));
         let (columns, cell) = grid(node.cpus.len(), inner.size());
-        let color = p.node(node.id);
         let mut hovered = None;
         for (i, &cpu) in node.cpus.iter().enumerate() {
             let at = vec2((i % columns) as f32 * cell.x, (i / columns) as f32 * cell.y);
             let body = Rect::from_min_size(inner.min + at, cell - vec2(3.0, 3.0));
             let usage = self.sample.cpu_usage(cpu);
-            painter.rect_filled(body, 2.0, p.chip);
+            let heat = usage.map_or(p.chip, |pct| p.heat(pct));
+            // The empty part has some of the color too, so a quiet thread also shows it.
+            painter.rect_filled(body, 2.0, mix(p.chip, heat, 0.5));
             let level = usage.unwrap_or(0.0) / 100.0;
             if level > 0.0 {
                 let top = body.bottom() - body.height() * level;
                 let full = Rect::from_x_y_ranges(body.x_range(), top..=body.bottom());
-                painter.rect_filled(full, 2.0, color);
+                painter.rect_filled(full, 2.0, heat);
             }
             if pointer.is_some_and(|pos| body.expand(1.5).contains(pos)) {
                 let pct = usage.map_or("—".into(), |u| format!("{u:.0} %"));
@@ -294,41 +326,48 @@ impl Board<'_> {
     }
 
     fn caption(&self, ui: &mut Ui, node: &Node, mem: Option<&NodeMem>, bank_x: f32) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let left = ui.cursor().left();
             if !node.cpus.is_empty() {
                 ui.label(self.threads(node));
             }
             ui.add_space((left + bank_x - ui.cursor().left()).max(8.0));
-            ui.spacing_mut().item_spacing.x = 14.0;
             let Some(mem) = mem.filter(|_| node.has_memory) else {
                 return;
             };
-            let mut lines = self.memory_lines(node, mem).into_iter();
-            ui.label(lines.next().unwrap_or_default());
-            // What does not fit is still there under the pointer.
-            for text in lines {
-                let font = regular(SMALL);
-                let width = ui
-                    .painter()
-                    .layout_no_wrap(text.clone(), font, Palette::of(ui).silk_dim)
-                    .size()
-                    .x;
-                if width > ui.available_width() {
-                    break;
+            let lines = self.memory_lines(node, mem);
+            let (first, rest) = lines.split_at(lines.len().min(2));
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.label(&first[0]);
+                    for text in &first[1..] {
+                        small(ui, text);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    // Down to the next line whole, never cut in two.
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    for text in rest {
+                        small(ui, text);
+                    }
+                });
+                if node.is_memory_only() && self.home(node).is_some() {
+                    small(ui, self.t.memory_only_help);
                 }
-                small(ui, text);
-            }
+            });
         });
     }
 
     /// What there is to say about the memory of a node, the most important first.
     fn memory_lines(&self, node: &Node, mem: &NodeMem) -> Vec<String> {
         let mut lines = vec![self.usage(mem)];
-        if mem.total.is_none() {
-            lines.push(self.t.total_unknown.into());
-        }
+        lines.push(match mem.total {
+            Some(_) => format!("{} {}", fmt_gib(mem.available), self.t.legend_available),
+            None => self.t.total_unknown.into(),
+        });
         for (bytes, label) in [
             (mem.cached, self.t.legend_cache),
             (mem.free, self.t.legend_free),
@@ -341,6 +380,9 @@ impl Board<'_> {
                 .replace("{used}", &fmt_mib(peak.used))
                 .replace("{time}", &peak.at.format("%H:%M").to_string())
         }));
+        // Data still to be written to disk. Only Linux says how much.
+        let modified = mem.modified.map(fmt_mib);
+        lines.extend(modified.map(|m| format!("{m} {}", self.t.legend_modified)));
         lines
     }
 
@@ -394,26 +436,24 @@ impl Board<'_> {
         row.get(index(to.id)?).copied()
     }
 
-    fn traces(&self, ui: &Ui, placed: &[Placed]) {
+    fn traces(&self, ui: &Ui, placed: &[Placed], behind: egui::layers::ShapeIdx) {
         let p = Palette::of(ui);
         let painter = ui.painter();
-        let pads = |points: &[Pos2], width: f32, color: Color32| {
-            painter.add(egui::Shape::line(
-                points.to_vec(),
-                Stroke::new(width, color),
-            ));
-            for end in [points.first(), points.last()].into_iter().flatten() {
-                painter.circle_filled(*end, width + 1.5, color);
-            }
+        let pads = |points: &[Pos2], color: Color32| {
+            let line = egui::Shape::line(points.to_vec(), Stroke::new(2.0, color));
+            let ends = [points.first(), points.last()].into_iter().flatten();
+            let ends = ends.map(|end| egui::Shape::circle_filled(*end, 3.5, color));
+            egui::Shape::Vec([line].into_iter().chain(ends).collect())
         };
 
-        // Between the sockets, behind everything else.
+        // Between the sockets, behind the texts.
         let sockets: Vec<_> = placed.iter().filter(|n| !n.node.cpus.is_empty()).collect();
-        for pair in sockets.windows(2) {
+        let between = sockets.windows(2).map(|pair| {
             let x = pair[0].cpu.right() - 14.0;
             let line = [pos2(x, pair[0].cpu.bottom()), pos2(x, pair[1].cpu.top())];
-            pads(&line, 2.0, p.line);
-        }
+            pads(&line, p.line)
+        });
+        painter.set(behind, egui::Shape::Vec(between.collect()));
 
         // The letter of the channel, on top of the trace, next to the chips.
         let letter = |at: Pos2, text: &str| {
@@ -437,7 +477,7 @@ impl Board<'_> {
                 };
                 for (dy, name) in lanes {
                     let end = to + vec2(0.0, *dy);
-                    pads(&[pos2(n.cpu.right(), end.y), end], 2.0, color);
+                    painter.add(pads(&[pos2(n.cpu.right(), end.y), end], color));
                     letter(end, name);
                 }
                 continue;
@@ -463,7 +503,7 @@ impl Board<'_> {
                 pos2(x + 9.0, to.y),
                 to,
             ];
-            pads(&route, 2.0, color);
+            painter.add(pads(&route, color));
             if let Some(Lanes::One(name)) = &n.lanes {
                 letter(to, name);
             }

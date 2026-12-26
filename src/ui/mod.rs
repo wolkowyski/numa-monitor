@@ -32,7 +32,7 @@ use board::Board;
 use chart::Metric;
 use settings::{Settings, HISTORY_WINDOWS, INTERVALS_MS};
 use theme::{bold, Palette, BODY, HEADING, TITLE};
-use widgets::{led, paragraph, small};
+use widgets::{band, led, paragraph, small, text_width};
 
 const SETTINGS_KEY: &str = "settings";
 const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
@@ -41,6 +41,9 @@ const FULL_SIZE: Vec2 = vec2(1000.0, 740.0);
 const MIN_FULL_SIZE: Vec2 = vec2(760.0, 480.0);
 const MINI_WIDTH: f32 = 380.0;
 const MIN_MINI_SIZE: Vec2 = vec2(MINI_WIDTH, 120.0);
+/// Smallest height of the chart under the board, and the one of its title and margins.
+const MIN_CHART: f32 = 120.0;
+const AROUND_CHART: f32 = 34.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -308,65 +311,127 @@ impl App {
         }
     }
 
-    /// The verdict, what is going on right now and the tabs.
+    /// The verdict, what is going on right now, the machine and the tabs.
     fn header(&mut self, ui: &mut egui::Ui, t: &'static Texts, f: &Frame) {
-        let ctx = ui.ctx().clone();
         let lang = self.lang();
-        let findings = describe(&evaluate(f.topo), lang);
-        for (i, (level, title, detail)) in findings.iter().enumerate() {
-            ui.horizontal(|ui| {
-                led(ui, *level, if i == 0 { 14.0 } else { 10.0 });
-                let size = if i == 0 { HEADING } else { TITLE };
-                ui.label(RichText::new(title).font(bold(size)));
-                if i == 0 {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(t.settings).clicked() {
-                            self.show_settings = !self.show_settings;
-                        }
-                        if ui.button(t.mini_open).clicked() {
-                            self.set_mini(&ctx, true);
-                        }
-                        self.copy_button(ui, t, f);
-                    });
-                }
-            });
-            if *level == Level::Warn {
-                paragraph(ui, detail.as_str());
-            }
-        }
-
         let (line, state) = live(f.topo, f.sample, &f.channels, self.live_state);
         self.live_state = state;
         let now = line.map(|l| (l.level, describe_live(&l, lang)));
+        for (i, (level, title, detail)) in describe(&evaluate(f.topo), lang).iter().enumerate() {
+            band(ui, *level, |ui| {
+                self.headline(ui, t, f, *level, title, i == 0);
+                if i == 0 {
+                    let now = now
+                        .as_ref()
+                        .map(|(level, (text, _))| (*level, text.as_str()));
+                    self.now_line(ui, t, now);
+                }
+                if self.show_detail || *level == Level::Warn {
+                    paragraph(ui, detail.as_str());
+                }
+                if i == 0 && self.show_detail {
+                    if let Some((_, (_, Some(detail)))) = &now {
+                        paragraph(ui, detail.as_str());
+                    }
+                }
+            });
+        }
+        ui.add_space(2.0);
+
+        // The machine goes next to the tabs, or over them when there is no room.
+        let machine = format!("{} · {}", cpu_label(f.topo, lang), f.topo.os);
+        let tabs = self.tabs(t, f);
+        let spacing = ui.spacing();
+        let around = 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
+        let used: f32 = tabs
+            .iter()
+            .map(|(_, name)| text_width(ui, name, theme::regular(BODY)) + around)
+            .sum();
+        let needed = text_width(ui, &machine, theme::regular(theme::SMALL));
+        let beside = used + needed + 12.0 <= ui.available_width();
+        if !beside {
+            small(ui, machine.as_str());
+        }
         ui.horizontal(|ui| {
-            if let Some((level, (text, _))) = &now {
-                let color = match level {
-                    Level::Warn => Palette::of(ui).level(Level::Warn),
-                    _ => Palette::of(ui).silk,
-                };
-                ui.add(egui::Label::new(RichText::new(text).color(color)).truncate())
-                    .on_hover_text(text);
+            for (tab, name) in tabs {
+                ui.selectable_value(&mut self.tab, tab, name);
             }
-            let label = if self.show_detail {
-                t.detail_hide
-            } else {
-                t.detail_show
-            };
-            if ui.link(RichText::new(label).underline()).clicked() {
-                self.show_detail = !self.show_detail;
+            if beside {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    small(ui, machine);
+                });
             }
         });
-        if self.show_detail {
-            paragraph(ui, findings[0].2.as_str());
-            if let Some((_, (_, Some(detail)))) = now {
-                paragraph(ui, detail);
-            }
-            small(ui, format!("{}, {}", cpu_label(f.topo, lang), f.topo.os));
+    }
+
+    /// The title of a finding. The first one shares its line with the buttons.
+    fn headline(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &Texts,
+        f: &Frame,
+        level: Level,
+        title: &str,
+        first: bool,
+    ) {
+        let text = |ui: &mut egui::Ui, size: f32| {
+            led(ui, level, size * 0.8);
+            // The largest letter that fits.
+            let fits = text_width(ui, title, bold(size)) <= ui.available_width();
+            let size = if fits { size } else { TITLE };
+            let color = Palette::of(ui).level(level).ink;
+            let title = RichText::new(title).font(bold(size)).color(color);
+            ui.add(egui::Label::new(title).wrap());
+        };
+        if !first {
+            ui.horizontal(|ui| text(ui, TITLE));
+            return;
         }
-        ui.add_space(6.0);
+        let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            for (tab, name) in self.tabs(t, f) {
-                ui.selectable_value(&mut self.tab, tab, name);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button(t.settings).clicked() {
+                    self.show_settings = !self.show_settings;
+                }
+                if ui.button(t.mini_open).clicked() {
+                    self.set_mini(&ctx, true);
+                }
+                self.copy_button(ui, t, f);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    text(ui, HEADING);
+                });
+            });
+        });
+    }
+
+    /// What is going on right now, and the link to what it all means.
+    fn now_line(&mut self, ui: &mut egui::Ui, t: &Texts, now: Option<(Level, &str)>) {
+        let link = if self.show_detail {
+            t.detail_hide
+        } else {
+            t.detail_show
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 20.0;
+            let mut size = BODY;
+            if let Some((level, text)) = now {
+                led(ui, level, 12.0);
+                // In a narrow window, a smaller letter keeps it all in one line.
+                let whole = text_width(ui, &format!("{text}{link}"), theme::regular(size));
+                let left = ui.available_size_before_wrap().x;
+                if whole + 2.0 * ui.spacing().item_spacing.x > left {
+                    size = theme::SMALL;
+                }
+                let color = match level {
+                    Level::Warn => Palette::of(ui).level(Level::Warn).ink,
+                    _ => Palette::of(ui).silk,
+                };
+                ui.label(RichText::new(text).size(size).color(color));
+            }
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let link = ui.link(RichText::new(link).size(size).underline());
+            if link.clicked() {
+                self.show_detail = !self.show_detail;
             }
         });
     }
@@ -396,18 +461,13 @@ impl App {
                     sample: f.sample,
                     history,
                     channels: &f.channels,
+                    below: MIN_CHART + AROUND_CHART,
                 }
                 .show(ui);
-                // Only if there is room left: the board comes first.
-                let left = ui.available_height();
-                if left >= 120.0 {
-                    chart(
-                        ui,
-                        Metric::Mem,
-                        HISTORY_WINDOWS[0],
-                        (left - 30.0).min(180.0),
-                    );
-                }
+                let left = ui.available_height() - AROUND_CHART;
+                let height = left.clamp(MIN_CHART, 360.0);
+                ui.add_space(4.0);
+                chart(ui, Metric::Mem, HISTORY_WINDOWS[0], height);
             }
             Tab::History => {
                 ui.horizontal(|ui| {
@@ -461,12 +521,15 @@ impl App {
         let interval = Duration::from_millis(self.settings.interval_ms);
         // A reading that takes several intervals means something is stuck.
         let patience = interval * 3 + Duration::from_secs(1);
-        ui.ctx().request_repaint_after(patience);
         let age = state
             .latest
             .as_ref()
             .and_then(|s| (chrono::Local::now() - s.at).to_std().ok())
             .unwrap_or_default();
+        // The seconds go on when no reading arrives. A bit late, so that a reading that comes
+        // every second does not make the window draw twice.
+        let next_second = Duration::from_millis(age.as_secs() * 1000 + 1200);
+        ui.ctx().request_repaint_after(next_second - age);
         let (level, text) = if let Some(e) = &state.error {
             (Level::Warn, t.read_error.replace("{err}", e))
         } else if age > patience {
@@ -478,9 +541,11 @@ impl App {
             let path = path.display().to_string();
             (Level::Ok, t.recording_to.replace("{path}", &path))
         } else {
+            let secs = age.as_secs().to_string();
+            small(ui, t.updated_ago.replace("{s}", &secs));
             return;
         };
-        led(ui, level, 10.0);
+        led(ui, level, 12.0);
         ui.add(egui::Label::new(RichText::new(&text).size(theme::SMALL)).truncate())
             .on_hover_text(text);
     }
@@ -516,7 +581,7 @@ impl App {
                 ui.horizontal_top(|ui| {
                     // Always room for two lines, so the window does not jump.
                     ui.set_min_height(34.0);
-                    led(ui, line.level, 10.0);
+                    led(ui, line.level, 12.0);
                     let (text, _) = describe_live(line, self.lang());
                     ui.add(egui::Label::new(RichText::new(text).size(theme::SMALL)).wrap());
                 });
@@ -608,7 +673,8 @@ mod tests {
     use crate::provider::NumaProvider;
     use eframe::egui::{pos2, Event, Pos2, RawInput, Rect, Shape};
 
-    /// Draws a frame without a window and returns the texts in it.
+    /// Draws a frame without a window and returns the texts in it. None of them may be cut by
+    /// the right edge.
     fn frame(ctx: &egui::Context, app: &mut App, size: Vec2, pointer: Pos2) -> Vec<String> {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
@@ -621,7 +687,11 @@ mod tests {
         let mut shapes: Vec<Shape> = output.shapes.into_iter().map(|s| s.shape).collect();
         while let Some(shape) = shapes.pop() {
             match shape {
-                Shape::Text(t) => texts.push(t.galley.text().to_string()),
+                Shape::Text(t) if !t.galley.text().is_empty() => {
+                    let (text, right) = (t.galley.text(), t.visual_bounding_rect().right());
+                    assert!(right <= size.x, "{text:?} ends at {right} of {}", size.x);
+                    texts.push(text.to_string());
+                }
                 Shape::Vec(inner) => shapes.extend(inner),
                 _ => {}
             }
@@ -669,6 +739,36 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// What version 1 had in sight and version 2.0 lost: it stays, also in the smallest window.
+    #[test]
+    fn the_details_of_a_node_are_always_in_sight() {
+        let ctx = egui::Context::default();
+        let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
+        app.show_detail = false;
+        for size in [FULL_SIZE, MIN_FULL_SIZE] {
+            app.tab = Tab::Nodes;
+            frame(&ctx, &mut app, size, pos2(1.0, 1.0));
+            let texts = frame(&ctx, &mut app, size, pos2(1.0, 1.0));
+            for wanted in [
+                "AMD Ryzen 5 7600 6-Core Processor · Demo",
+                "threads 0-11",
+                "memory only",
+                "GiB available",
+                "MiB modified",
+                "It has no cores of its own",
+                // The scale of the chart.
+                "-1:30",
+                "Updated 0\u{a0}s ago",
+            ] {
+                let found = texts.iter().any(|t| t.contains(wanted));
+                assert!(found, "{wanted:?} at {size:?}: {texts:?}");
+            }
+            app.tab = Tab::History;
+            let texts = frame(&ctx, &mut app, size, pos2(1.0, 1.0));
+            assert!(texts.contains(&"5 min".to_string()));
         }
     }
 
