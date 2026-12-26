@@ -9,9 +9,10 @@ Version 2.0 left behind some details of the old window. They are back, inside th
 
 ### Added
 
-- **Each thread has the color of its load:** gray when idle, then green, amber and red. It also fills up, so the color
-  is not the only sign.
-- The verdict is on a green, blue or amber strip, with a mark for each one.
+- **Cards:** the view of version 1, with a bar and the threads of each node. It is a click away from the board, and
+  the app remembers which one you use.
+- **Each thread has the color of its load:** gray when idle, then green, amber and red. On the board it also fills up,
+  so the color is not the only sign.
 - The processor and the system are always in sight, next to the tabs.
 - Each node says how much memory it has available and which threads it has (`0-11`). A memory-only node explains when
   programs use it, and on Linux there is also the modified memory.
@@ -19,9 +20,12 @@ Version 2.0 left behind some details of the old window. They are back, inside th
 
 ### Changed
 
-- The NUMA distances go from green to red.
-- The chart of the first tab is always there: in a low window it is under the nodes. In a tall one it uses the free
-  space.
+- **The dark theme is gray with light blue**, like the apps of Windows, instead of green. The light one stays the same.
+- Each node of the board has its own panel, so it is clear where one ends.
+- Everything grows with the window, up to a third. On a full screen the chips and the charts keep their shape, and
+  with many nodes the charts go next to the board.
+- The NUMA distances go from green to red, and warnings are amber.
+- The chart of the first tab is always there: in a low window it is under the nodes.
 
 ### Fixed
 
