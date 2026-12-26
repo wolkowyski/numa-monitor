@@ -92,115 +92,146 @@ pub fn show(
         return;
     }
 
-    let p = Palette::of(ui);
     let (outer, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let painter = ui.painter();
-    // Left: the scale. Right: the name and value of each line. Below: the time.
-    let plot = Rect::from_min_max(outer.min + vec2(44.0, 8.0), outer.max - vec2(118.0, 22.0));
-    painter.rect_filled(plot, 2.0, p.board);
-    let (window, now) = (window as f32, history.last_t());
-    let at = |ago: f32, pct: f32| {
+    let chart = Chart {
+        // Left: the scale. Right: the name and value of each line. Below: the time.
+        plot: Rect::from_min_max(outer.min + vec2(44.0, 8.0), outer.max - vec2(118.0, 22.0)),
+        p: Palette::of(ui),
+        window: window as f32,
+        t,
+        history,
+        metric,
+        nodes,
+    };
+    chart.grid(ui);
+    chart.lines(ui);
+    let values = chart.values(ui);
+    describe_drawing(&response, &format!("{name}. {}", values.join(", ")));
+    if let Some(pointer) = response.hover_pos().filter(|pos| chart.plot.contains(*pos)) {
+        let tip = chart.under_pointer(ui, pointer.x);
+        if tip.len() > 1 {
+            response.on_hover_text_at_pointer(tip.join("\n"));
+        }
+    }
+}
+
+struct Chart<'a> {
+    plot: Rect,
+    p: &'a Palette,
+    /// Seconds the chart covers.
+    window: f32,
+    t: &'a Texts,
+    history: &'a History,
+    metric: Metric,
+    nodes: Vec<u32>,
+}
+
+impl Chart<'_> {
+    /// Where a value goes: `ago` seconds before the last sample, at `pct` %.
+    fn at(&self, ago: f32, pct: f32) -> Pos2 {
         pos2(
-            plot.right() - ago / window * plot.width(),
-            plot.bottom() - pct / 100.0 * plot.height(),
+            self.plot.right() - ago / self.window * self.plot.width(),
+            self.plot.bottom() - pct / 100.0 * self.plot.height(),
         )
-    };
-    let grid = Stroke::new(1.0, p.line);
-    for pct in [0.0, 50.0, 100.0] {
-        let y = at(0.0, pct).y;
-        painter.hline(plot.x_range(), y, grid);
-        let label = format!("{pct:.0} %");
-        text_at(
-            ui,
-            pos2(plot.left() - 8.0, y),
-            Align2::RIGHT_CENTER,
-            &label,
-            SMALL,
-            p.silk_dim,
-        );
-    }
-    for quarter in 0..=4 {
-        let ago = window * quarter as f32 / 4.0;
-        let x = at(ago, 0.0).x;
-        let label = if quarter == 0 {
-            t.chart_now.to_string()
-        } else {
-            format!("-{}", clock(ago))
-        };
-        text_at(
-            ui,
-            pos2(x, plot.bottom() + 6.0),
-            Align2::CENTER_TOP,
-            &label,
-            SMALL,
-            p.silk_dim,
-        );
     }
 
-    let clip = painter.with_clip_rect(plot.expand(2.0));
-    let steps = plot.width().max(1.0) as usize;
-    let mut ends: Vec<(u32, f32, f32)> = Vec::new();
-    for &id in &nodes {
-        for line in lines(history.series(id), now, f64::from(window), steps, metric) {
-            let points: Vec<Pos2> = line.iter().map(|&(ago, v)| at(ago, v)).collect();
-            if let [one] = points[..] {
-                clip.circle_filled(one, 2.0, p.node(id));
+    fn label(&self, id: u32, value: f32) -> String {
+        format!("{} {id}: {value:.0} %", self.t.label_node)
+    }
+
+    /// The background, the scale and the time.
+    fn grid(&self, ui: &Ui) {
+        let (plot, p) = (self.plot, self.p);
+        ui.painter().rect_filled(plot, 2.0, p.board);
+        let write =
+            |at: Pos2, align: Align2, label: &str| text_at(ui, at, align, label, SMALL, p.silk_dim);
+        for pct in [0.0, 50.0, 100.0] {
+            let y = self.at(0.0, pct).y;
+            ui.painter()
+                .hline(plot.x_range(), y, Stroke::new(1.0, p.line));
+            write(
+                pos2(plot.left() - 8.0, y),
+                Align2::RIGHT_CENTER,
+                &format!("{pct:.0} %"),
+            );
+        }
+        for quarter in 0..=4 {
+            let ago = self.window * quarter as f32 / 4.0;
+            let label = if quarter == 0 {
+                self.t.chart_now.to_string()
             } else {
-                clip.add(egui::Shape::line(points, Stroke::new(2.0, p.node(id))));
+                format!("-{}", clock(ago))
+            };
+            let below = pos2(self.at(ago, 0.0).x, plot.bottom() + 6.0);
+            write(below, Align2::CENTER_TOP, &label);
+        }
+    }
+
+    fn lines(&self, ui: &Ui) {
+        let clip = ui.painter().with_clip_rect(self.plot.expand(2.0));
+        let steps = self.plot.width().max(1.0) as usize;
+        let (now, window) = (self.history.last_t(), f64::from(self.window));
+        for &id in &self.nodes {
+            let color = self.p.node(id);
+            for line in lines(self.history.series(id), now, window, steps, self.metric) {
+                let points: Vec<Pos2> = line.iter().map(|&(ago, v)| self.at(ago, v)).collect();
+                if let [one] = points[..] {
+                    clip.circle_filled(one, 2.0, color);
+                } else {
+                    clip.add(egui::Shape::line(points, Stroke::new(2.0, color)));
+                }
             }
         }
-        if let Some(v) = history.series(id).back().and_then(|p| metric.of(p)) {
-            ends.push((id, v, at(0.0, v).y));
-        }
     }
 
-    // The labels of the lines, pushed apart when they would overlap.
-    ends.sort_by(|a, b| a.2.total_cmp(&b.2));
-    let mut free = plot.top() - 8.0;
-    let mut words = Vec::new();
-    for (id, value, y) in ends {
-        let y = y.max(free + 16.0);
-        free = y;
-        let square = Rect::from_center_size(pos2(plot.right() + 14.0, y), vec2(9.0, 9.0));
-        painter.rect_filled(square, 2.0, p.node(id));
-        let label = format!("{} {id}: {value:.0} %", t.label_node);
-        text_at(
-            ui,
-            pos2(plot.right() + 24.0, y),
-            Align2::LEFT_CENTER,
-            &label,
-            SMALL,
-            p.silk,
-        );
-        words.push(label);
-    }
-    describe_drawing(&response, &format!("{name}. {}", words.join(", ")));
-
-    // Under the pointer: a vertical line and the value of each node at that time.
-    let Some(pointer) = response.hover_pos().filter(|pos| plot.contains(*pos)) else {
-        return;
-    };
-    let ago = (plot.right() - pointer.x) / plot.width() * window;
-    painter.vline(pointer.x, plot.y_range(), Stroke::new(1.0, p.silk_dim));
-    let mut tip = vec![t.chart_ago.replace("{t}", &clock(ago))];
-    for &id in &nodes {
-        let target = now - f64::from(ago);
-        let nearest = history
-            .series(id)
+    /// The name and last value of each line, at its end. They are pushed apart when they would
+    /// overlap. Returns what they say.
+    fn values(&self, ui: &Ui) -> Vec<String> {
+        let last = |id: u32| self.metric.of(self.history.series(id).back()?);
+        let mut ends: Vec<(u32, f32)> = self
+            .nodes
             .iter()
-            .min_by(|a, b| (a.t - target).abs().total_cmp(&(b.t - target).abs()));
+            .filter_map(|&id| Some((id, last(id)?)))
+            .collect();
+        ends.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut free = self.plot.top() - 8.0;
+        let mut words = Vec::new();
+        for (id, value) in ends {
+            let y = self.at(0.0, value).y.max(free + 16.0);
+            free = y;
+            let square = Rect::from_center_size(pos2(self.plot.right() + 14.0, y), vec2(9.0, 9.0));
+            ui.painter().rect_filled(square, 2.0, self.p.node(id));
+            let (label, at) = (self.label(id, value), pos2(self.plot.right() + 24.0, y));
+            text_at(ui, at, Align2::LEFT_CENTER, &label, SMALL, self.p.silk);
+            words.push(label);
+        }
+        words
+    }
+
+    /// A vertical line under the pointer, and the time and the value of each node there.
+    fn under_pointer(&self, ui: &Ui, x: f32) -> Vec<String> {
+        let ago = (self.plot.right() - x) / self.plot.width() * self.window;
+        ui.painter()
+            .vline(x, self.plot.y_range(), Stroke::new(1.0, self.p.silk_dim));
+        let mut tip = vec![self.t.chart_ago.replace("{t}", &clock(ago))];
+        let target = self.history.last_t() - f64::from(ago);
         // Before the first sample there is nothing to show.
-        let slack = f64::from(window) / 40.0;
-        if let Some(point) = nearest.filter(|n| (n.t - target).abs() <= slack) {
-            if let Some(value) = metric.of(point) {
-                painter.circle_filled(at(ago, value), 4.0, p.node(id));
-                tip.push(format!("{} {id}: {value:.0} %", t.label_node));
+        let slack = f64::from(self.window) / 40.0;
+        for &id in &self.nodes {
+            let nearest = self
+                .history
+                .series(id)
+                .iter()
+                .min_by(|a, b| (a.t - target).abs().total_cmp(&(b.t - target).abs()))
+                .filter(|n| (n.t - target).abs() <= slack);
+            if let Some(value) = nearest.and_then(|point| self.metric.of(point)) {
+                ui.painter()
+                    .circle_filled(self.at(ago, value), 4.0, self.p.node(id));
+                tip.push(self.label(id, value));
             }
         }
-    }
-    if tip.len() > 1 {
-        response.on_hover_text_at_pointer(tip.join("\n"));
+        tip
     }
 }
 
