@@ -3,14 +3,14 @@
 use std::path::PathBuf;
 
 use eframe::egui::{self, ThemePreference};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::i18n::Lang;
 
 /// Update intervals on offer, in ms.
 pub const INTERVALS_MS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Windows of the history chart, in seconds.
-pub const HISTORY_WINDOWS: [u32; 3] = [120, 600, 3600];
+pub const HISTORY_WINDOWS: [u32; 4] = [120, 300, 600, 3600];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +18,9 @@ pub struct Settings {
     /// `None` = language of the system.
     pub lang: Option<Lang>,
     pub theme: ThemePreference,
+    /// The theme, as version 1 saved it. Only read, never written.
+    #[serde(skip_serializing, deserialize_with = "present")]
+    pub dark: Option<bool>,
     pub interval_ms: u64,
     pub always_on_top: bool,
     pub csv_dir: PathBuf,
@@ -33,6 +36,7 @@ impl Default for Settings {
         Self {
             lang: None,
             theme: ThemePreference::System,
+            dark: None,
             interval_ms: 1000,
             always_on_top: false,
             csv_dir: crate::csv_log::default_dir(),
@@ -43,10 +47,20 @@ impl Default for Settings {
     }
 }
 
+/// The settings file needs this to read a plain `true` into an `Option`.
+fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+
 impl Settings {
     /// Fixes values that are not on offer (from an older version, for example).
     pub fn sanitized(mut self) -> Self {
         let d = Self::default();
+        match self.dark.take() {
+            Some(true) => self.theme = ThemePreference::Dark,
+            Some(false) => self.theme = ThemePreference::Light,
+            None => {}
+        }
         if !INTERVALS_MS.contains(&self.interval_ms) {
             self.interval_ms = d.interval_ms;
         }
@@ -81,13 +95,49 @@ mod tests {
         assert_eq!(ok.clone().sanitized(), ok);
     }
 
+    /// The settings file, without the file.
+    #[derive(Default)]
+    struct Memory(std::collections::HashMap<String, String>);
+
+    impl eframe::Storage for Memory {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.into(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
     #[test]
     fn settings_of_version_1_are_still_read() {
-        let s: Settings =
-            serde_json::from_str(r#"{"dark": false, "interval_ms": 2000, "history_secs": 300}"#)
-                .unwrap();
-        let s = s.sanitized();
-        assert_eq!((s.interval_ms, s.history_secs), (2000, 120));
-        assert_eq!(s.theme, ThemePreference::System);
+        for (dark, theme) in [
+            (true, ThemePreference::Dark),
+            (false, ThemePreference::Light),
+        ] {
+            let mut file = Memory::default();
+            let saved = format!(
+                r#"(lang:Some(En),dark:{dark},interval_ms:2000,always_on_top:true,csv_dir:"logs",history_secs:300)"#
+            );
+            eframe::Storage::set_string(&mut file, "s", saved);
+            let read: Settings = eframe::get_value(&file, "s").unwrap();
+            let read = read.sanitized();
+            let expected = Settings {
+                lang: Some(Lang::En),
+                theme,
+                interval_ms: 2000,
+                always_on_top: true,
+                csv_dir: "logs".into(),
+                history_secs: 300,
+                ..Settings::default()
+            };
+            assert_eq!(read, expected);
+            // From then on it is a theme like any other.
+            eframe::set_value(&mut file, "s", &read);
+            assert_eq!(eframe::get_value(&file, "s"), Some(expected));
+        }
     }
 }

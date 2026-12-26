@@ -82,8 +82,7 @@ fn statistics(ui: &mut Ui, t: &Texts, topo: &Topology, sample: &Sample) {
     }
 }
 
-/// The farther a node, the brighter its cell: from 10, the memory of the node itself, to 32,
-/// what a server usually reports for the farthest one. The number says the rest.
+/// The farther a node, the warmer its cell. The number says the rest.
 fn matrix(ui: &mut Ui, topo: &Topology, distances: &[Vec<u32>]) {
     let p = Palette::of(ui);
     egui::Grid::new("distances")
@@ -98,17 +97,14 @@ fn matrix(ui: &mut Ui, topo: &Topology, distances: &[Vec<u32>]) {
                 node_name(ui, n.id, "");
                 for &d in row {
                     let (rect, _) = ui.allocate_exact_size(vec2(64.0, 32.0), Sense::hover());
-                    let far = (d.clamp(10, 32) - 10) as f32 / 22.0;
-                    let fill = p.board.lerp_to_gamma(p.silk, far * 0.85);
-                    let ink = if far > 0.45 { p.ground } else { p.silk };
-                    ui.painter().rect_filled(rect, 2.0, fill);
+                    ui.painter().rect_filled(rect, 2.0, p.distance(d));
                     text_at(
                         ui,
                         rect.center(),
                         Align2::CENTER_CENTER,
                         &d.to_string(),
                         BODY,
-                        ink,
+                        p.heat_ink,
                     );
                 }
                 ui.end_row();

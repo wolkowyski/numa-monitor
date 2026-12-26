@@ -3,6 +3,31 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-26
+
+Version 2.0 left behind some details of the old window. They are back, inside the new one.
+
+### Added
+
+- **Each thread has the color of its load:** gray when idle, then green, amber and red. It also fills up, so the color
+  is not the only sign.
+- The verdict is on a green, blue or amber strip, with a mark for each one.
+- The processor and the system are always in sight, next to the tabs.
+- Each node says how much memory it has available and which threads it has (`0-11`). A memory-only node explains when
+  programs use it, and on Linux there is also the modified memory.
+- A window of 5 minutes in the history, and how long ago the last reading was.
+
+### Changed
+
+- The NUMA distances go from green to red.
+- The chart of the first tab is always there: in a low window it is under the nodes. In a tall one it uses the free
+  space.
+
+### Fixed
+
+- The theme chosen in version 1 was forgotten when updating.
+- In a narrow window the buttons covered the end of the verdict, and a long line pushed "What it means" out of sight.
+
 ## [2.0.1] - 2026-12-25
 
 ### Added

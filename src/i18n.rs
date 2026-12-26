@@ -192,6 +192,7 @@ Options:
     csv_error:
         "No se pudo grabar. Elegí otra carpeta en Ajustes. {err}",
         "Could not record. Choose another folder in Settings. {err}";
+    updated_ago: "Actualizado hace {s}\u{a0}s", "Updated {s}\u{a0}s ago";
     stale: "Sin datos nuevos desde hace {s}\u{a0}s", "No new data for {s}\u{a0}s";
     waiting: "Leyendo los nodos…", "Reading the nodes…";
     read_error: "No se pudo leer: {err}", "Could not read: {err}";
@@ -213,15 +214,21 @@ Options:
 
     // Nodes
     legend_chip: "Cada chip: {size}", "Each chip: {size}";
+    legend_threads: "Hilos: de 0 a 100 %", "Threads: 0 to 100 %";
     legend_row: "Cada fila: un canal", "Each row: one channel";
     legend_used: "en uso", "in use";
     legend_cache: "caché", "cache";
     legend_free: "libre", "free";
+    legend_modified: "modificada", "modified";
     legend_available: "disponible", "available";
     used_of: "{used} de {total} en uso ({pct})", "{used} of {total} in use ({pct})";
     peak: "Pico: {used} a las {time}", "Peak: {used} at {time}";
     threads_use: "{n} hilos, al {pct}", "{n} threads, at {pct}";
+    threads_list: "hilos {list}", "threads {list}";
     no_cores: "sin núcleos", "no cores";
+    memory_only_help:
+        "No tiene núcleos propios: los programas lo usan cuando se llena el nodo con núcleos.",
+        "It has no cores of its own: programs use it once the node with cores fills up.";
     no_memory: "sin memoria", "no memory";
     dual_channel: "doble canal", "dual channel";
     single_channel: "un solo canal", "single channel";
