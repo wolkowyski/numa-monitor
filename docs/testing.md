@@ -13,7 +13,7 @@ What depends on the hardware is checked by hand with this list.
 | 1.1.1 | Windows 11 25H2, the same machine, NUMA enabled | `--report` matches `Get-Counter` (32,405 and 16,351 MB) and `Win32_PhysicalMemory` (16 + 32 GB at 6400 MT/s) |
 | 2.0.0 | Windows 11 25H2, the same machine, NUMA enabled | 64 MB placed by hand on node 1 show up on node 1 in the program scan. Per program it comes out 3 to 8 % below the "private working set" of Windows. The window opens with OpenGL and with DirectX 12 |
 | 2.0.0 | Debian 13 in a container (WSL2 kernel, one node) | Tests, `--report`, `--programs` and the window on a virtual display |
-| 2.1.0 | Windows 11 25H2, the same machine, NUMA enabled | The window next to 1.1.2 and 2.0.1, with real data and with 1, 2 and 4 simulated nodes, from 760 × 480 to 1920 × 1040, in both themes and languages. Settings saved by 1.1.2 keep their theme |
+| 2.1.0 | Windows 11 25H2, the same machine, NUMA enabled | The window next to 1.1.2 and 2.0.1, with real data and with 1, 2 and 4 simulated nodes, from 760 × 480 to 1920 × 1040, in both themes, languages and sets of colors. Settings saved by 1.1.2 keep their theme |
 
 Still to be tested: Windows 10, machines with cores on several nodes (servers, Threadripper, EPYC), the Modules tab
 on Linux with root, Intel boards, and 2.0.0 on a real Linux desktop and with NUMA disabled.
