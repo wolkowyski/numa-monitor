@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, vec2, Align2, Sense, Ui};
 
-use super::theme::{Palette, BODY};
+use super::theme::{Palette, BODY, HEAT_INK};
 use super::widgets::{paragraph, small, swatch, text_at, title};
 use crate::i18n::Texts;
 use crate::model::{NumaStat, Sample, Topology};
@@ -104,7 +104,7 @@ fn matrix(ui: &mut Ui, topo: &Topology, distances: &[Vec<u32>]) {
                         Align2::CENTER_CENTER,
                         &d.to_string(),
                         BODY,
-                        p.heat_ink,
+                        HEAT_INK,
                     );
                 }
                 ui.end_row();

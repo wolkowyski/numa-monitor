@@ -143,7 +143,7 @@ impl Chart<'_> {
     /// The background, the scale and the time.
     fn grid(&self, ui: &Ui) {
         let (plot, p) = (self.plot, self.p);
-        ui.painter().rect_filled(plot, 2.0, p.board);
+        ui.painter().rect_filled(plot, 2.0, p.panel);
         let write =
             |at: Pos2, align: Align2, label: &str| text_at(ui, at, align, label, SMALL, p.silk_dim);
         for pct in [0.0, 50.0, 100.0] {
@@ -163,7 +163,10 @@ impl Chart<'_> {
             } else {
                 format!("-{}", clock(ago))
             };
-            let below = pos2(self.at(ago, 0.0).x, plot.bottom() + 6.0);
+            let x = self.at(ago, 0.0).x;
+            ui.painter()
+                .vline(x, plot.y_range(), Stroke::new(1.0, p.line));
+            let below = pos2(x, plot.bottom() + 6.0);
             write(below, Align2::CENTER_TOP, &label);
         }
     }

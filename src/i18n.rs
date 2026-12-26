@@ -213,6 +213,9 @@ Options:
     project_page: "Página del proyecto", "Project page";
 
     // Nodes
+    view_board: "Placa", "Board";
+    view_cards: "Tarjetas", "Cards";
+    cpu_average: "Promedio: {pct}", "Average: {pct}";
     legend_chip: "Cada chip: {size}", "Each chip: {size}";
     legend_threads: "Hilos: de 0 a 100 %", "Threads: 0 to 100 %";
     legend_row: "Cada fila: un canal", "Each row: one channel";
@@ -224,6 +227,7 @@ Options:
     used_of: "{used} de {total} en uso ({pct})", "{used} of {total} in use ({pct})";
     peak: "Pico: {used} a las {time}", "Peak: {used} at {time}";
     threads_use: "{n} hilos, al {pct}", "{n} threads, at {pct}";
+    threads_count: "{n} hilos", "{n} threads";
     threads_list: "hilos {list}", "threads {list}";
     no_cores: "sin núcleos", "no cores";
     memory_only_help:

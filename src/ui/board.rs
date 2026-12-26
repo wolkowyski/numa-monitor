@@ -2,6 +2,7 @@
 //! join them. Memory is drawn to scale, one chip per so many GiB. When the channels are
 //! known, each row of chips is one channel: the height of a node is its speed.
 
+use eframe::egui::epaint::RectShape;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 
 use super::theme::{bold, mix, Palette, SMALL};
@@ -22,7 +23,12 @@ const GAP: f32 = 4.0;
 /// Room for the traces between the cores and the memory.
 const TRACES: f32 = 76.0;
 /// Height of the texts of a node, over and under its chips.
-const TEXTS: f32 = 80.0;
+const TEXTS: f32 = 68.0;
+/// Extra line of a memory-only node.
+const HELP: f32 = 18.0;
+/// The smallest chips, for many nodes in a low window, and the widest ones for their height.
+const MIN_CHIP: f32 = 16.0;
+const MAX_RATIO: f32 = 1.6;
 
 pub struct Board<'a> {
     pub t: &'a Texts,
@@ -30,8 +36,6 @@ pub struct Board<'a> {
     pub sample: &'a Sample,
     pub history: &'a History,
     pub channels: &'a ChannelLayout,
-    /// Height to leave free under the board, if the chips can shrink that much.
-    pub below: f32,
 }
 
 /// The channels behind the memory of a node, by their letter. Only when it is known for sure.
@@ -43,118 +47,150 @@ enum Lanes {
 /// Where the parts of a node ended up, to draw the traces between nodes.
 struct Placed<'a> {
     node: &'a Node,
+    panel: Rect,
     cpu: Rect,
     bank: Rect,
     lanes: Option<Lanes>,
 }
 
 impl Board<'_> {
-    pub fn show(&self, ui: &mut Ui) {
+    /// How much memory a chip stands for.
+    fn chip_bytes(&self) -> u64 {
+        let totals = self.sample.nodes.iter().filter_map(|n| n.mem.total);
+        chip_size(totals.max().unwrap_or(0), MAX_CHIPS)
+    }
+
+    fn chips(&self, node: &Node) -> u64 {
+        let total = self.sample.node(node.id).and_then(|n| n.mem.total);
+        total.unwrap_or(0).div_ceil(self.chip_bytes())
+    }
+
+    /// Chips in the longest row.
+    fn columns(&self) -> f32 {
+        let columns = |n: &Node| self.chips(n).div_ceil(self.rows(n));
+        self.topo
+            .nodes
+            .iter()
+            .map(columns)
+            .max()
+            .unwrap_or(0)
+            .max(1) as f32
+    }
+
+    /// Around what is inside the panel of a node, and between two panels.
+    fn pad(&self) -> f32 {
+        if self.topo.nodes.len() > 3 {
+            6.0
+        } else {
+            8.0
+        }
+    }
+
+    /// Height of a chip so that everything fits in that much.
+    fn chip_height(&self, height: f32) -> f32 {
+        let nodes = &self.topo.nodes;
+        let rows: u64 = nodes.iter().map(|n| self.rows(n)).sum();
+        let helps = nodes.iter().filter(|n| n.is_memory_only()).count() as f32;
+        let around = (TEXTS + 3.0 * self.pad()) * nodes.len() as f32 + HELP * helps;
+        (height - around) / rows as f32 - GAP
+    }
+
+    /// Width of the board next to the charts, if they are better there than under it: with
+    /// many nodes, a wide window would leave long and flat chips.
+    pub fn beside_charts(&self, space: egui::Vec2, below: f32) -> Option<f32> {
+        let (cpu_w, bank_w) = widths(space.x);
+        let flat = bank_w / self.columns() / self.chip_height(space.y - below).max(MIN_CHIP);
+        let chip_w = self.chip_height(space.y).max(MIN_CHIP) * MAX_RATIO + GAP;
+        let wanted = cpu_w + TRACES + 2.0 * self.pad() + self.columns() * chip_w;
+        let charts = (space.x / 3.0).max(380.0);
+        let width = wanted.max(860.0).min(space.x - charts);
+        (flat > 2.0 * MAX_RATIO && width >= 800.0).then_some(width)
+    }
+
+    /// Draws the nodes in that much height, if the chips can shrink so much.
+    pub fn show(&self, ui: &mut Ui, height: f32) {
         // Nothing here is a control: the lines of text do not need the height of one.
         ui.spacing_mut().interact_size.y = 20.0;
         ui.spacing_mut().item_spacing.y = 4.0;
-        let largest = self
-            .sample
-            .nodes
-            .iter()
-            .filter_map(|n| n.mem.total)
-            .max()
-            .unwrap_or(0);
-        let size = chip_size(largest, MAX_CHIPS);
-        self.legend(ui, size);
-
-        let width = ui.available_width();
-        let cpu_w = (width * 0.22).clamp(130.0, 230.0);
-        let bank_x = cpu_w + TRACES;
-        let chips = |node: &Node| {
-            let total = self.sample.node(node.id).and_then(|n| n.mem.total);
-            total.unwrap_or(0).div_ceil(size)
-        };
-        let columns = self
-            .topo
-            .nodes
-            .iter()
-            .map(|n| chips(n).div_ceil(self.rows(n)));
-        let pitch = (width - bank_x) / columns.max().unwrap_or(1).max(1) as f32;
-        // Everything fits without scrolling when the nodes are few; then they shrink a bit.
-        let rows: u64 = self.topo.nodes.iter().map(|n| self.rows(n)).sum();
-        let texts = TEXTS * self.topo.nodes.len() as f32;
-        let for_chips = ui.available_height() - self.below - texts;
-        let chip_h = (for_chips / rows as f32 - GAP).clamp(20.0, (pitch * 1.1).clamp(20.0, 40.0));
-
-        // What goes behind the rest is drawn last, when it is known where everything is.
+        // What goes behind the texts is drawn last, when it is known where everything is.
         let behind = ui.painter().add(egui::Shape::Noop);
-        let mut placed = Vec::new();
-        for node in &self.topo.nodes {
-            let mem = self.sample.node(node.id).map(|n| &n.mem);
-            self.heading(ui, node, mem, bank_x);
-            let rows = self.rows(node);
-            let (rect, response) = ui.allocate_exact_size(
-                vec2(width, rows as f32 * (chip_h + GAP) - GAP),
-                Sense::hover(),
+        let margin = egui::Margin::symmetric(self.pad() as i8, 0);
+        let placed = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            let (cpu_w, bank_w) = widths(ui.available_width());
+            let pitch = bank_w / self.columns();
+            let highest = pitch.clamp(20.0, 64.0);
+            let chip = vec2(
+                pitch - GAP,
+                self.chip_height(height).clamp(MIN_CHIP, highest),
             );
-            let cpu = Rect::from_min_size(rect.min, vec2(cpu_w, rect.height()));
-            let bank = Rect::from_min_size(
-                pos2(rect.left() + bank_x, rect.top()),
-                vec2(
-                    chips(node).div_ceil(rows) as f32 * pitch - GAP,
-                    rect.height(),
-                ),
-            );
-            let pointer = response.hover_pos();
-            let mut hovered = self.cores(ui, node, cpu, pointer);
-            if let Some(mem) = mem {
-                let chip_rect = vec2(pitch - GAP, chip_h);
-                self.bank(ui, node, mem, bank.min, chip_rect, size);
-            }
-            if let Some(mem) = mem.filter(|_| pointer.is_some_and(|pos| bank.contains(pos))) {
-                hovered = Some(self.memory_lines(node, mem).join("\n"));
-            }
-            describe_drawing(&response, &self.summary(node, mem));
-            if let Some(text) = hovered {
-                response.on_hover_text_at_pointer(text);
-            }
-            self.caption(ui, node, mem, bank_x);
-            ui.add_space(4.0);
-            placed.push(Placed {
-                node,
-                cpu,
-                bank,
-                lanes: self.lanes(node),
-            });
-        }
-        self.traces(ui, &placed, behind);
+            let nodes = self.topo.nodes.iter();
+            nodes
+                .map(|node| self.node(ui, node, cpu_w, chip))
+                .collect::<Vec<_>>()
+        });
+        self.traces(ui, &placed.inner, behind);
     }
 
-    fn legend(&self, ui: &mut Ui, size: u64) {
+    fn node<'a>(&self, ui: &mut Ui, node: &'a Node, cpu_w: f32, chip: egui::Vec2) -> Placed<'a> {
+        let mem = self.sample.node(node.id).map(|n| &n.mem);
+        let (rows, bank_x) = (self.rows(node), cpu_w + TRACES);
+        let top = ui.cursor().top();
+        ui.add_space(self.pad());
+        self.heading(ui, node, mem, bank_x);
+        let height = rows as f32 * (chip.y + GAP) - GAP;
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let cpu = Rect::from_min_size(rect.min, vec2(cpu_w, height));
+        let bank_w = self.chips(node).div_ceil(rows) as f32 * (chip.x + GAP) - GAP;
+        let bank = Rect::from_min_size(rect.min + vec2(bank_x, 0.0), vec2(bank_w, height));
+        let pointer = response.hover_pos();
+        let mut hovered = self.cores(ui, node, cpu, pointer);
+        if let Some(mem) = mem {
+            self.bank(ui, node, mem, bank.min, chip);
+        }
+        if let Some(mem) = mem.filter(|_| pointer.is_some_and(|pos| bank.contains(pos))) {
+            hovered = Some(self.memory_lines(node, mem).join("\n"));
+        }
+        describe_drawing(&response, &self.summary(node, mem));
+        if let Some(text) = hovered {
+            response.on_hover_text_at_pointer(text);
+        }
+        self.caption(ui, node, mem, bank_x);
+        ui.add_space(self.pad() - 4.0);
+        let y = top..=ui.cursor().top();
+        ui.add_space(self.pad());
+        Placed {
+            node,
+            panel: Rect::from_x_y_ranges(rect.x_range().expand(self.pad()), y),
+            cpu,
+            bank,
+            lanes: self.lanes(node),
+        }
+    }
+
+    pub fn legend(&self, ui: &mut Ui) {
         let p = Palette::of(ui);
-        ui.horizontal(|ui| {
-            small(ui, self.t.legend_chip.replace("{size}", &fmt_round(size)));
-            let color = p.node(self.topo.nodes.first().map_or(0, |n| n.id));
-            for (label, used, cached) in [
-                (self.t.legend_used, 1.0, 0.0),
-                (self.t.legend_cache, 0.0, 1.0),
-                (self.t.legend_free, 0.0, 0.0),
-            ] {
-                ui.add_space(6.0);
-                let (rect, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
-                chip(ui, rect, color, used, cached);
-                small(ui, label);
-            }
+        let size = fmt_round(self.chip_bytes());
+        // Down to the next line whole, never cut in two.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        small(ui, self.t.legend_chip.replace("{size}", &size));
+        let color = p.node(self.topo.nodes.first().map_or(0, |n| n.id));
+        for (label, used, cached) in [
+            (self.t.legend_used, 1.0, 0.0),
+            (self.t.legend_cache, 0.0, 1.0),
+            (self.t.legend_free, 0.0, 0.0),
+        ] {
             ui.add_space(6.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(44.0, 13.0), Sense::hover());
-            for i in 0..11 {
-                let step =
-                    Rect::from_min_size(rect.min + vec2(i as f32 * 4.0, 0.0), vec2(4.0, 13.0));
-                ui.painter().rect_filled(step, 0.0, p.heat(i as f32 * 10.0));
-            }
-            small(ui, self.t.legend_threads);
-            if self.topo.nodes.iter().any(|n| self.lanes(n).is_some()) {
-                ui.add_space(6.0);
-                small(ui, self.t.legend_row);
-            }
-        });
+            let (rect, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
+            chip(ui, rect, color, used, cached);
+            small(ui, label);
+        }
         ui.add_space(6.0);
+        heat_legend(ui, self.t);
+        if self.topo.nodes.iter().any(|n| self.lanes(n).is_some()) {
+            ui.add_space(6.0);
+            small(ui, self.t.legend_row);
+        }
     }
 
     fn heading(&self, ui: &mut Ui, node: &Node, mem: Option<&NodeMem>, bank_x: f32) {
@@ -173,7 +209,7 @@ impl Board<'_> {
                 ui.set_max_width((left + bank_x - 12.0 - ui.cursor().left()).max(0.0));
                 let p = Palette::of(ui);
                 let label = egui::RichText::new(&threads).size(SMALL);
-                let label = label.color(p.silk_dim).background_color(p.ground);
+                let label = label.color(p.silk_dim).background_color(p.panel);
                 ui.add(egui::Label::new(label).truncate())
                     .on_hover_text(&threads);
             });
@@ -275,40 +311,22 @@ impl Board<'_> {
             Stroke::NONE,
         ));
 
-        let inner = rect.shrink2(vec2(16.0, 7.0));
+        let inner = rect.shrink2(vec2(16.0, 6.0));
         let (columns, cell) = grid(node.cpus.len(), inner.size());
-        let mut hovered = None;
-        for (i, &cpu) in node.cpus.iter().enumerate() {
-            let at = vec2((i % columns) as f32 * cell.x, (i / columns) as f32 * cell.y);
-            let body = Rect::from_min_size(inner.min + at, cell - vec2(3.0, 3.0));
-            let usage = self.sample.cpu_usage(cpu);
-            let heat = usage.map_or(p.chip, |pct| p.heat(pct));
-            // The empty part has some of the color too, so a quiet thread also shows it.
-            painter.rect_filled(body, 2.0, mix(p.chip, heat, 0.5));
-            let level = usage.unwrap_or(0.0) / 100.0;
-            if level > 0.0 {
-                let top = body.bottom() - body.height() * level;
-                let full = Rect::from_x_y_ranges(body.x_range(), top..=body.bottom());
-                painter.rect_filled(full, 2.0, heat);
-            }
-            if pointer.is_some_and(|pos| body.expand(1.5).contains(pos)) {
-                let pct = usage.map_or("—".into(), |u| format!("{u:.0} %"));
-                let text = self.t.thread_tooltip.replace("{n}", &cpu.to_string());
-                hovered = Some(text.replace("{pct}", &pct));
-            }
-        }
-        hovered
+        let origin = inner.min;
+        cells(
+            ui,
+            self.t,
+            self.sample,
+            node,
+            (origin, columns, cell),
+            true,
+            pointer,
+        )
     }
 
-    fn bank(
-        &self,
-        ui: &Ui,
-        node: &Node,
-        mem: &NodeMem,
-        origin: Pos2,
-        chip_rect: egui::Vec2,
-        size: u64,
-    ) {
+    fn bank(&self, ui: &Ui, node: &Node, mem: &NodeMem, origin: Pos2, chip_rect: egui::Vec2) {
+        let size = self.chip_bytes();
         let color = Palette::of(ui).node(node.id);
         let rows = self.rows(node);
         let used = mem.used().unwrap_or(0);
@@ -374,12 +392,7 @@ impl Board<'_> {
         ] {
             lines.extend(bytes.map(|b| format!("{} {label}", fmt_gib(b))));
         }
-        lines.extend(self.history.peak(node.id).map(|peak| {
-            self.t
-                .peak
-                .replace("{used}", &fmt_mib(peak.used))
-                .replace("{time}", &peak.at.format("%H:%M").to_string())
-        }));
+        lines.extend(peak_text(self.t, self.history, node));
         // Data still to be written to disk. Only Linux says how much.
         let modified = mem.modified.map(fmt_mib);
         lines.extend(modified.map(|m| format!("{m} {}", self.t.legend_modified)));
@@ -446,21 +459,26 @@ impl Board<'_> {
             egui::Shape::Vec([line].into_iter().chain(ends).collect())
         };
 
-        // Between the sockets, behind the texts.
+        // The panels and what joins the sockets, behind the texts.
         let sockets: Vec<_> = placed.iter().filter(|n| !n.node.cpus.is_empty()).collect();
         let between = sockets.windows(2).map(|pair| {
             let x = pair[0].cpu.right() - 14.0;
             let line = [pos2(x, pair[0].cpu.bottom()), pos2(x, pair[1].cpu.top())];
             pads(&line, p.line)
         });
-        painter.set(behind, egui::Shape::Vec(between.collect()));
+        let border = Stroke::new(1.0, p.line);
+        let panels = placed
+            .iter()
+            .map(|n| RectShape::new(n.panel, 8.0, p.panel, border, StrokeKind::Inside).into());
+        let shapes = panels.chain(between).collect();
+        painter.set(behind, egui::Shape::Vec(shapes));
 
         // The letter of the channel, on top of the trace, next to the chips.
         let letter = |at: Pos2, text: &str| {
             if !text.is_empty() {
                 let center = at - vec2(17.0, 0.0);
                 let back = Rect::from_center_size(center, vec2(14.0, 14.0));
-                painter.rect_filled(back, 0.0, p.ground);
+                painter.rect_filled(back, 0.0, p.panel);
                 text_at(ui, center, Align2::CENTER_CENTER, text, SMALL, p.silk);
             }
         };
@@ -512,6 +530,69 @@ impl Board<'_> {
     }
 }
 
+/// Width of the cores and of the memory in a board that wide.
+fn widths(width: f32) -> (f32, f32) {
+    let cpu = (width * 0.22).clamp(130.0, 230.0);
+    (cpu, width - cpu - TRACES)
+}
+
+/// The colors of the load of a thread.
+pub fn heat_legend(ui: &mut Ui, t: &Texts) {
+    let p = Palette::of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(44.0, 13.0), Sense::hover());
+    for i in 0..11 {
+        let left = rect.left() + i as f32 * 4.0;
+        let step = Rect::from_x_y_ranges(left..=left + 4.0, rect.y_range());
+        ui.painter().rect_filled(step, 0.0, p.heat(i as f32 * 10.0));
+    }
+    small(ui, t.legend_threads);
+}
+
+/// `Peak: 24.4 GiB at 02:41`.
+pub fn peak_text(t: &Texts, history: &History, node: &Node) -> Option<String> {
+    let peak = history.peak(node.id)?;
+    let time = peak.at.format("%H:%M").to_string();
+    let used = fmt_mib(peak.used);
+    Some(t.peak.replace("{used}", &used).replace("{time}", &time))
+}
+
+/// Draws a square per thread with the color of its load, from `(first corner, columns, size
+/// with the gap)`. With `fill` it is also as full as it is busy. Returns the text for the one
+/// under the pointer.
+pub fn cells(
+    ui: &Ui,
+    t: &Texts,
+    sample: &Sample,
+    node: &Node,
+    (origin, columns, cell): (Pos2, usize, egui::Vec2),
+    fill: bool,
+    pointer: Option<Pos2>,
+) -> Option<String> {
+    let p = Palette::of(ui);
+    let mut hovered = None;
+    for (i, &cpu) in node.cpus.iter().enumerate() {
+        let at = vec2((i % columns) as f32 * cell.x, (i / columns) as f32 * cell.y);
+        let body = Rect::from_min_size(origin + at, cell - vec2(3.0, 3.0));
+        let usage = sample.cpu_usage(cpu);
+        let heat = usage.map_or(p.chip, |pct| p.heat(pct));
+        // The empty part has some of the color too, so a quiet thread also shows it.
+        let back = if fill { mix(p.chip, heat, 0.5) } else { heat };
+        ui.painter().rect_filled(body, 3.0, back);
+        let level = usage.unwrap_or(0.0) / 100.0;
+        if fill && level > 0.0 {
+            let top = body.bottom() - body.height() * level;
+            let full = Rect::from_x_y_ranges(body.x_range(), top..=body.bottom());
+            ui.painter().rect_filled(full, 3.0, heat);
+        }
+        if pointer.is_some_and(|pos| body.expand(1.5).contains(pos)) {
+            let pct = usage.map_or("—".into(), |u| format!("{u:.0} %"));
+            let text = t.thread_tooltip.replace("{n}", &cpu.to_string());
+            hovered = Some(text.replace("{pct}", &pct));
+        }
+    }
+    hovered
+}
+
 /// Columns and cell size to fit `n` threads in that space, as square as they can be and with
 /// every row full but the last.
 fn grid(n: usize, space: egui::Vec2) -> (usize, egui::Vec2) {
@@ -524,7 +605,7 @@ fn grid(n: usize, space: egui::Vec2) -> (usize, egui::Vec2) {
     let rows = (1..=n.max(1))
         .max_by(|&a, &b| cell(a).min_elem().total_cmp(&cell(b).min_elem()))
         .unwrap_or(1);
-    (n.div_ceil(rows).max(1), cell(rows).min(vec2(28.0, 32.0)))
+    (n.div_ceil(rows).max(1), cell(rows).min(vec2(44.0, 44.0)))
 }
 
 /// The same nodes in one line each, for the mini view.

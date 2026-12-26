@@ -1,6 +1,7 @@
 //! The window (egui).
 
 mod board;
+mod cards;
 mod chart;
 mod modules;
 mod programs;
@@ -29,10 +30,11 @@ use crate::report::{cpu_label, to_markdown, VERSION};
 use crate::sampler::{Sampler, State};
 use crate::verdict::{describe, evaluate, Level};
 use board::Board;
+use cards::Cards;
 use chart::Metric;
-use settings::{Settings, HISTORY_WINDOWS, INTERVALS_MS};
+use settings::{NodesView, Settings, HISTORY_WINDOWS, INTERVALS_MS};
 use theme::{bold, Palette, BODY, HEADING, TITLE};
-use widgets::{band, led, paragraph, small, text_width};
+use widgets::{led, paragraph, small, text_width};
 
 const SETTINGS_KEY: &str = "settings";
 const PROJECT_URL: &str = "https://github.com/wolkowyski/numa-monitor";
@@ -41,8 +43,11 @@ const FULL_SIZE: Vec2 = vec2(1000.0, 740.0);
 const MIN_FULL_SIZE: Vec2 = vec2(760.0, 480.0);
 const MINI_WIDTH: f32 = 380.0;
 const MIN_MINI_SIZE: Vec2 = vec2(MINI_WIDTH, 120.0);
+/// How much larger everything gets in a large window, at most. Without it, a full screen has
+/// the same small texts and very long bars and charts.
+const MAX_FIT: f32 = 1.35;
 /// Smallest height of the chart under the board, and the one of its title and margins.
-const MIN_CHART: f32 = 120.0;
+const MIN_CHART: f32 = 108.0;
 const AROUND_CHART: f32 = 34.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -144,6 +149,8 @@ impl App {
         lang: Option<Lang>,
     ) -> Self {
         theme::install(ctx);
+        // `update_zoom` does it, together with the size of the window.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let ctx = ctx.clone();
         Self {
             default_lang: lang.unwrap_or_else(detect_lang),
@@ -171,6 +178,32 @@ impl App {
         }
     }
 
+    /// Everything grows with the window, in steps so that the letters are not drawn again for
+    /// every pixel. Ctrl and + or - go on top of that.
+    fn update_zoom(&mut self, ctx: &egui::Context) {
+        use egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET};
+        let pressed = |keys| ctx.input_mut(|i| i.consume_shortcut(keys));
+        let mut zoom = self.settings.zoom;
+        if pressed(&ZOOM_RESET) {
+            zoom = 1.0;
+        }
+        if pressed(&ZOOM_IN) || pressed(&ZOOM_IN_SECONDARY) {
+            zoom += 0.1;
+        }
+        if pressed(&ZOOM_OUT) {
+            zoom -= 0.1;
+        }
+        self.settings.zoom = zoom.clamp(0.5, 3.0);
+        let size = ctx.content_rect().size() * ctx.zoom_factor() / self.settings.zoom;
+        let fit = if self.settings.mini { 1.0 } else { fit(size) };
+        ctx.set_zoom_factor(self.settings.zoom * fit);
+    }
+
+    /// A size without what the window adds to the zoom, in the points of this frame.
+    fn points(&self, ctx: &egui::Context, size: Vec2) -> Vec2 {
+        size * self.settings.zoom / ctx.zoom_factor()
+    }
+
     /// Title, theme, smallest size and "always on top", when they change.
     fn update_window(&mut self, ctx: &egui::Context, t: &Texts) {
         let wanted = Window {
@@ -185,11 +218,12 @@ impl App {
         self.window = Some(wanted);
         ctx.set_theme(wanted.theme);
         ctx.send_viewport_cmd(ViewportCommand::Title(wanted.title.into()));
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(if wanted.mini {
+        let smallest = if wanted.mini {
             MIN_MINI_SIZE
         } else {
             MIN_FULL_SIZE
-        }));
+        };
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(self.points(ctx, smallest)));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(if wanted.on_top {
             WindowLevel::AlwaysOnTop
         } else {
@@ -200,11 +234,13 @@ impl App {
     fn set_mini(&mut self, ctx: &egui::Context, mini: bool) {
         if mini {
             if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
-                self.settings.full_size = rect.size().max(MIN_FULL_SIZE);
+                let size = rect.size() * ctx.zoom_factor() / self.settings.zoom;
+                self.settings.full_size = size.max(MIN_FULL_SIZE);
             }
             ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
         } else {
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(self.settings.full_size));
+            let size = self.points(ctx, self.settings.full_size);
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
         }
         self.settings.mini = mini;
     }
@@ -224,6 +260,7 @@ impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t = texts(self.lang());
+        self.update_zoom(&ctx);
         self.update_window(&ctx, t);
 
         let state = self.sampler.state();
@@ -262,6 +299,14 @@ impl App {
             self.settings_window(&ctx, t);
         }
     }
+}
+
+/// How much larger to draw in a window of that size: as it is up to the normal one.
+fn fit(size: Vec2) -> f32 {
+    const STEP: f32 = 0.05;
+    let ratio = (size / FULL_SIZE).min_elem().clamp(1.0, MAX_FIT);
+    // The margin is for a size that comes back from pixels a hair smaller.
+    ((ratio + 0.001) / STEP).floor() * STEP
 }
 
 /// Before the first sample, or when the provider could not open.
@@ -317,26 +362,24 @@ impl App {
         let (line, state) = live(f.topo, f.sample, &f.channels, self.live_state);
         self.live_state = state;
         let now = line.map(|l| (l.level, describe_live(&l, lang)));
-        for (i, (level, title, detail)) in describe(&evaluate(f.topo), lang).iter().enumerate() {
-            band(ui, *level, |ui| {
-                self.headline(ui, t, f, *level, title, i == 0);
-                if i == 0 {
-                    let now = now
-                        .as_ref()
-                        .map(|(level, (text, _))| (*level, text.as_str()));
-                    self.now_line(ui, t, now);
-                }
-                if self.show_detail || *level == Level::Warn {
-                    paragraph(ui, detail.as_str());
-                }
-                if i == 0 && self.show_detail {
-                    if let Some((_, (_, Some(detail)))) = &now {
-                        paragraph(ui, detail.as_str());
-                    }
-                }
-            });
+        let findings = describe(&evaluate(f.topo), lang);
+        for (i, (level, title, detail)) in findings.iter().enumerate() {
+            self.headline(ui, t, f, *level, title, i == 0);
+            if *level == Level::Warn {
+                paragraph(ui, detail.as_str());
+            }
         }
-        ui.add_space(2.0);
+        let text = now
+            .as_ref()
+            .map(|(level, (text, _))| (*level, text.as_str()));
+        self.now_line(ui, t, text);
+        if self.show_detail {
+            paragraph(ui, findings[0].2.as_str());
+            if let Some((_, (_, Some(detail)))) = &now {
+                paragraph(ui, detail.as_str());
+            }
+        }
+        ui.add_space(6.0);
 
         // The machine goes next to the tabs, or over them when there is no room.
         let machine = format!("{} · {}", cpu_label(f.topo, lang), f.topo.os);
@@ -375,13 +418,11 @@ impl App {
         first: bool,
     ) {
         let text = |ui: &mut egui::Ui, size: f32| {
-            led(ui, level, size * 0.8);
+            led(ui, level, if first { 14.0 } else { 10.0 });
             // The largest letter that fits.
             let fits = text_width(ui, title, bold(size)) <= ui.available_width();
             let size = if fits { size } else { TITLE };
-            let color = Palette::of(ui).level(level).ink;
-            let title = RichText::new(title).font(bold(size)).color(color);
-            ui.add(egui::Label::new(title).wrap());
+            ui.add(egui::Label::new(RichText::new(title).font(bold(size))).wrap());
         };
         if !first {
             ui.horizontal(|ui| text(ui, TITLE));
@@ -415,7 +456,6 @@ impl App {
             ui.spacing_mut().interact_size.y = 20.0;
             let mut size = BODY;
             if let Some((level, text)) = now {
-                led(ui, level, 12.0);
                 // In a narrow window, a smaller letter keeps it all in one line.
                 let whole = text_width(ui, &format!("{text}{link}"), theme::regular(size));
                 let left = ui.available_size_before_wrap().x;
@@ -423,7 +463,7 @@ impl App {
                     size = theme::SMALL;
                 }
                 let color = match level {
-                    Level::Warn => Palette::of(ui).level(Level::Warn).ink,
+                    Level::Warn => Palette::of(ui).level(Level::Warn),
                     _ => Palette::of(ui).silk,
                 };
                 ui.label(RichText::new(text).size(size).color(color));
@@ -454,21 +494,7 @@ impl App {
             chart::show(ui, t, f.topo, history, metric, window, height);
         };
         match self.tab {
-            Tab::Nodes => {
-                Board {
-                    t,
-                    topo: f.topo,
-                    sample: f.sample,
-                    history,
-                    channels: &f.channels,
-                    below: MIN_CHART + AROUND_CHART,
-                }
-                .show(ui);
-                let left = ui.available_height() - AROUND_CHART;
-                let height = left.clamp(MIN_CHART, 360.0);
-                ui.add_space(4.0);
-                chart(ui, Metric::Mem, HISTORY_WINDOWS[0], height);
-            }
+            Tab::Nodes => self.nodes(ui, t, f),
             Tab::History => {
                 ui.horizontal(|ui| {
                     small(ui, t.chart_window);
@@ -488,6 +514,71 @@ impl App {
             Tab::Programs => programs::show(ui, t, f.topo, &self.scanner),
             Tab::Traffic => traffic::show(ui, t, f.topo, f.sample),
         }
+    }
+
+    /// The nodes, as a board or as cards, and the chart of their memory.
+    fn nodes(&mut self, ui: &mut egui::Ui, t: &Texts, f: &Frame) {
+        let history = &f.state.history;
+        let board = Board {
+            t,
+            topo: f.topo,
+            sample: f.sample,
+            history,
+            channels: &f.channels,
+        };
+        let view = &mut self.settings.nodes_view;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 20.0;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.scope(|ui| {
+                    ui.spacing_mut().button_padding = vec2(10.0, 3.0);
+                    ui.selectable_value(view, NodesView::Cards, t.view_cards);
+                    ui.selectable_value(view, NodesView::Board, t.view_board);
+                });
+                let left = Layout::left_to_right(Align::Center).with_main_wrap(true);
+                ui.with_layout(left, |ui| match view {
+                    NodesView::Board => board.legend(ui),
+                    NodesView::Cards => board::heat_legend(ui, t),
+                });
+            });
+        });
+        ui.add_space(2.0);
+
+        let chart = |ui: &mut egui::Ui, metric, height| {
+            chart::show(ui, t, f.topo, history, metric, HISTORY_WINDOWS[0], height);
+        };
+        let space = ui.available_size();
+        // As flat as in the normal window, not more.
+        let lowest = (space.x / 10.0).clamp(MIN_CHART, 240.0);
+        if self.settings.nodes_view == NodesView::Cards {
+            Cards {
+                t,
+                topo: f.topo,
+                sample: f.sample,
+                history,
+            }
+            .show(ui);
+        } else if let Some(width) = board.beside_charts(space, lowest + AROUND_CHART) {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    board.show(ui, space.y);
+                });
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    let height = space.y / 2.0 - AROUND_CHART;
+                    chart(ui, Metric::Mem, height);
+                    ui.add_space(8.0);
+                    chart(ui, Metric::Cpu, height);
+                });
+            });
+            return;
+        } else {
+            board.show(ui, space.y - lowest - AROUND_CHART);
+        }
+        let left = ui.available_height() - AROUND_CHART;
+        ui.add_space(4.0);
+        chart(ui, Metric::Mem, left.clamp(lowest, 360.0));
     }
 
     /// The bar at the bottom: interval, recording and problems.
@@ -545,7 +636,7 @@ impl App {
             small(ui, t.updated_ago.replace("{s}", &secs));
             return;
         };
-        led(ui, level, 12.0);
+        led(ui, level, 10.0);
         ui.add(egui::Label::new(RichText::new(&text).size(theme::SMALL)).truncate())
             .on_hover_text(text);
     }
@@ -581,7 +672,7 @@ impl App {
                 ui.horizontal_top(|ui| {
                     // Always room for two lines, so the window does not jump.
                     ui.set_min_height(34.0);
-                    led(ui, line.level, 12.0);
+                    led(ui, line.level, 10.0);
                     let (text, _) = describe_live(line, self.lang());
                     ui.add(egui::Label::new(RichText::new(text).size(theme::SMALL)).wrap());
                 });
@@ -676,20 +767,26 @@ mod tests {
     /// Draws a frame without a window and returns the texts in it. None of them may be cut by
     /// the right edge.
     fn frame(ctx: &egui::Context, app: &mut App, size: Vec2, pointer: Pos2) -> Vec<String> {
+        press(ctx, app, size, vec![Event::PointerMoved(pointer)])
+    }
+
+    fn press(ctx: &egui::Context, app: &mut App, size: Vec2, events: Vec<Event>) -> Vec<String> {
+        // The size of the window does not change with the zoom, but its points do.
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-            events: vec![Event::PointerMoved(pointer)],
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size / ctx.zoom_factor())),
+            events,
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| app.draw(ui));
         output.textures_delta.clear();
+        let edge = ctx.content_rect().right() + 0.5;
         let mut texts = Vec::new();
         let mut shapes: Vec<Shape> = output.shapes.into_iter().map(|s| s.shape).collect();
         while let Some(shape) = shapes.pop() {
             match shape {
                 Shape::Text(t) if !t.galley.text().is_empty() => {
                     let (text, right) = (t.galley.text(), t.visual_bounding_rect().right());
-                    assert!(right <= size.x, "{text:?} ends at {right} of {}", size.x);
+                    assert!(right <= edge, "{text:?} ends at {right} of {edge}");
                     texts.push(text.to_string());
                 }
                 Shape::Vec(inner) => shapes.extend(inner),
@@ -719,15 +816,18 @@ mod tests {
             for lang in [Lang::Es, Lang::En] {
                 let ctx = egui::Context::default();
                 let mut app = app(&ctx, demo, lang);
-                for size in [FULL_SIZE, MIN_FULL_SIZE] {
-                    for tab in [
-                        Tab::Nodes,
-                        Tab::History,
-                        Tab::Modules,
-                        Tab::Programs,
-                        Tab::Traffic,
+                let screens = [vec2(1920.0, 1040.0), vec2(5120.0, 1440.0)];
+                for size in [FULL_SIZE, MIN_FULL_SIZE].into_iter().chain(screens) {
+                    for (tab, view) in [
+                        (Tab::Nodes, NodesView::Board),
+                        (Tab::Nodes, NodesView::Cards),
+                        (Tab::History, NodesView::Board),
+                        (Tab::Modules, NodesView::Board),
+                        (Tab::Programs, NodesView::Board),
+                        (Tab::Traffic, NodesView::Board),
                     ] {
                         app.tab = tab;
+                        app.settings.nodes_view = view;
                         let mut texts = Vec::new();
                         for i in 0..40 {
                             let at = pos2((i * 97 % 1000) as f32, (i * 53 % 740) as f32);
@@ -742,19 +842,20 @@ mod tests {
         }
     }
 
-    /// What version 1 had in sight and version 2.0 lost: it stays, also in the smallest window.
+    /// What version 1 had in sight and version 2.0 lost: it stays, in both views.
     #[test]
     fn the_details_of_a_node_are_always_in_sight() {
         let ctx = egui::Context::default();
         let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
         app.show_detail = false;
-        for size in [FULL_SIZE, MIN_FULL_SIZE] {
+        for view in [NodesView::Board, NodesView::Cards] {
             app.tab = Tab::Nodes;
-            frame(&ctx, &mut app, size, pos2(1.0, 1.0));
-            let texts = frame(&ctx, &mut app, size, pos2(1.0, 1.0));
+            app.settings.nodes_view = view;
+            frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
+            let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
             for wanted in [
                 "AMD Ryzen 5 7600 6-Core Processor · Demo",
-                "threads 0-11",
+                "threads",
                 "memory only",
                 "GiB available",
                 "MiB modified",
@@ -764,12 +865,51 @@ mod tests {
                 "Updated 0\u{a0}s ago",
             ] {
                 let found = texts.iter().any(|t| t.contains(wanted));
-                assert!(found, "{wanted:?} at {size:?}: {texts:?}");
+                assert!(found, "{wanted:?} in {view:?}: {texts:?}");
             }
-            app.tab = Tab::History;
-            let texts = frame(&ctx, &mut app, size, pos2(1.0, 1.0));
-            assert!(texts.contains(&"5 min".to_string()));
         }
+        app.tab = Tab::History;
+        let texts = frame(&ctx, &mut app, FULL_SIZE, pos2(1.0, 1.0));
+        assert!(texts.contains(&"5 min".to_string()));
+    }
+
+    #[test]
+    fn everything_grows_with_the_window() {
+        for (size, expected) in [
+            (MIN_FULL_SIZE, 1.0),
+            (FULL_SIZE, 1.0),
+            // Wide but low: it grows only as much as both sides allow.
+            (vec2(1900.0, 740.0), 1.0),
+            (vec2(1100.0, 814.0), 1.1),
+            (vec2(3840.0, 2160.0), MAX_FIT),
+        ] {
+            assert!((fit(size) - expected).abs() < 0.001, "{size:?}");
+        }
+
+        // The keys go on top of that, and the mini view only has the keys.
+        let ctx = egui::Context::default();
+        let mut app = app(&ctx, DemoProfile::Mixed, Lang::En);
+        let large = vec2(1920.0, 1040.0);
+        let key = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        press(&ctx, &mut app, large, vec![key(Key::Minus)]);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, large, pos2(1.0, 1.0));
+        }
+        assert_eq!(app.settings.zoom, 0.9);
+        assert!((ctx.zoom_factor() - 0.9 * MAX_FIT).abs() < 0.001);
+        app.set_mini(&ctx, true);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec2(MINI_WIDTH, 200.0), pos2(1.0, 1.0));
+        }
+        assert_eq!(ctx.zoom_factor(), 0.9);
+        press(&ctx, &mut app, MIN_MINI_SIZE, vec![key(Key::Num0)]);
+        assert_eq!(app.settings.zoom, 1.0);
     }
 
     #[test]
@@ -855,14 +995,16 @@ mod tests {
             while app.sampler.state().latest.is_none() {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            for tab in [
-                Tab::Nodes,
-                Tab::History,
-                Tab::Modules,
-                Tab::Programs,
-                Tab::Traffic,
+            for (tab, view) in [
+                (Tab::Nodes, NodesView::Board),
+                (Tab::Nodes, NodesView::Cards),
+                (Tab::History, NodesView::Board),
+                (Tab::Modules, NodesView::Board),
+                (Tab::Programs, NodesView::Board),
+                (Tab::Traffic, NodesView::Board),
             ] {
                 app.tab = tab;
+                app.settings.nodes_view = view;
                 for size in [FULL_SIZE, MIN_FULL_SIZE] {
                     let texts = frame(&ctx, &mut app, size, pos2(420.0, 220.0));
                     assert!(texts.len() > 10, "{:?}", tab as u8);

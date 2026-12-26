@@ -12,6 +12,16 @@ pub const INTERVALS_MS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Windows of the history chart, in seconds.
 pub const HISTORY_WINDOWS: [u32; 4] = [120, 300, 600, 3600];
 
+/// How the first tab shows the nodes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NodesView {
+    /// Chips and traces, with the channels.
+    #[default]
+    Board,
+    /// A card per node with bars, as in version 1.
+    Cards,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -21,6 +31,9 @@ pub struct Settings {
     /// The theme, as version 1 saved it. Only read, never written.
     #[serde(skip_serializing, deserialize_with = "present")]
     pub dark: Option<bool>,
+    pub nodes_view: NodesView,
+    /// Chosen with Ctrl and + or -. The size of the window has its own share on top of it.
+    pub zoom: f32,
     pub interval_ms: u64,
     pub always_on_top: bool,
     pub csv_dir: PathBuf,
@@ -37,6 +50,8 @@ impl Default for Settings {
             lang: None,
             theme: ThemePreference::System,
             dark: None,
+            nodes_view: NodesView::default(),
+            zoom: 1.0,
             interval_ms: 1000,
             always_on_top: false,
             csv_dir: crate::csv_log::default_dir(),
@@ -61,6 +76,7 @@ impl Settings {
             Some(false) => self.theme = ThemePreference::Light,
             None => {}
         }
+        self.zoom = self.zoom.clamp(0.5, 3.0);
         if !INTERVALS_MS.contains(&self.interval_ms) {
             self.interval_ms = d.interval_ms;
         }
